@@ -59,7 +59,7 @@ private struct WelcomeView: View {
 
                 inviteEntrySection
 
-                if let invite = appState.pendingInvite {
+                if appState.pendingInvite != nil {
                     Text("✓ Invitation accepted. Sign in below to continue.")
                         .font(.caption)
                         .foregroundStyle(.green)
@@ -132,12 +132,7 @@ private struct WelcomeView: View {
             // Sign in with Apple — the primary auth path
             SignInWithAppleButton(.signIn) { request in
                 request.requestedScopes = [.fullName, .email]
-            } onCompletion: { result in
-                // The SignInWithAppleButton is a UIKit control; we use
-                // our SignInManager for the auth flow, but this button
-                // also kicks off the Apple auth. We trigger the same
-                // flow via AppState.signInWithApple() which uses
-                // SignInManager.startSignInWithApple().
+            } onCompletion: { _ in
                 appState.signInWithApple()
             }
             .signInWithAppleButtonStyle(.white)
@@ -160,31 +155,5 @@ private struct WelcomeView: View {
             }
             .disabled(appState.isSigningIn)
         }
-    }
-}
-
-private struct MainTabView: View {
-    let role: AppState.Role
-
-    var body: some View {
-        TabView {
-            Text("Briefing")
-                .tabItem { Label("Briefing", systemImage: "doc.text") }
-            Text("Session")
-                .tabItem { Label("Session", systemImage: "suit.spade") }
-            Text("Standing")
-                .tabItem { Label("Standing", systemImage: "chart.line.uptrend.xyaxis") }
-            Text("Settings")
-                .tabItem { Label("Settings", systemImage: "gear") }
-
-            if role == .admin {
-                Text("Invite")
-                    .tabItem { Label("Invite", systemImage: "person.badge.plus") }
-                Text("Settle")
-                    .tabItem { Label("Settle", systemImage: "checkmark.circle") }
-            }
-        }
-        .tint(.gold)
-        .preferredColorScheme(.dark)
     }
 }
