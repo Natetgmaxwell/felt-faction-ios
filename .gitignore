@@ -1,0 +1,61 @@
+# Xcode
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Xcode Patch
+*.xcscmblueprint
+*.xccheckout
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# CocoaPods
+Pods/
+
+# Carthage
+Carthage/Build/
+
+# fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local config
+.env
+.env.local
+*.xcconfig
+!*.example.xcconfig
+
+# iOS Simulator
+*.log
+
+# Generated
+FeltFaction.xcodeproj/
+
+# Note: FeltFaction.xcodeproj IS generated from project.yml
+# (xcodegen). It's gitignored. To regenerate:
+#   xcodegen
+# Then open FeltFaction.xcodeproj in Xcode.

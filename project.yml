@@ -1,0 +1,60 @@
+name: FeltFaction
+options:
+  bundleIdPrefix: com.feltfaction
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "15.0"
+  generateEmptyDirectories: true
+
+packages:
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: "2.0.0"
+
+targets:
+  FeltFaction:
+    type: application
+    platform: iOS
+    sources:
+      - path: FeltFaction/Sources
+      - path: FeltFaction/Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.feltfaction.app
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: FeltFaction/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.9"
+        # Code signing — user sets their team ID in Xcode
+        # (Settings → Accounts), automatic signing handles the rest
+        CODE_SIGN_STYLE: "Automatic"
+        DEVELOPMENT_TEAM: "37S7KT7W83"
+        CODE_SIGN_IDENTITY: "iPhone Developer"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        # Universal Links domain (configured in 0.9)
+        # Associated Domains: applinks:feltfaction.app
+    dependencies:
+      - package: Supabase
+        product: Supabase
+  FeltFactionTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: FeltFaction/Tests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.feltfaction.app.tests
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    dependencies:
+      - target: FeltFaction
+schemes:
+  FeltFaction:
+    build:
+      targets:
+        FeltFaction: all
+        FeltFactionTests: [test]
+    test:
+      targets:
+        - FeltFactionTests
