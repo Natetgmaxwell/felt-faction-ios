@@ -1,195 +1,169 @@
 -- 0001_init.sql
 -- Phase 0 migration for the Felt Faction iOS v1 app.
 --
--- Creates the new tables, extends the existing tables, and sets
--- up RLS policies. Idempotent — safe to re-run.
+-- **Critical context:** the existing Felt Faction database
+-- (`kbcolzryevzmlgtjthqq`) is production-quality with 27 tables
+-- implementing the Telegram-based Felty system, vision-based chip
+-- counting via `stack_submissions`, broadcasts, recaps, the
+-- directive/feedback floor, pvp_matches, and more. This migration
+-- does NOT touch any of that.
+--
+-- This migration ONLY fills the actual gaps from the v1 plan:
+--   1. `seasons` table — season-level tracking (3-month configurable)
+--   2. `loans` table — the Bank's credit system (loans at zero with
+--      interest; the Phoenix redemption arc)
+--   3. `season_awards` table — Phoenix, Veteran, Whale, Drowning
+--   4. `members.oauth_provider`, `members.oauth_subject` — OAuth
+--      identity for the iOS app (Sign in with Apple / Google)
+--   5. `members.current_working_hand` — the per-session working
+--      hand (separate from the persistent `net_worth`)
+--
+-- Idempotent — safe to re-run.
 --
 -- Apply via the linked Supabase CLI:
 --   supabase db query --linked -f supabase/migrations/0001_init.sql
 
 -- =============================================================================
--- 1. New tables
--- =============================================================================
-
--- 1.1 invites — the personal access tokens that gate the iOS app
-CREATE TABLE IF NOT EXISTS invites (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  key TEXT UNIQUE NOT NULL,
-  member_name_placeholder TEXT,
-  tier TEXT,                                   -- 'vip' | 'high_roller' | 'walk_in'
-  is_used BOOLEAN DEFAULT FALSE,
-  claimed_by_id UUID,
-  expires_at TIMESTAMP,                        -- 7-day default at creation
-  created_by_id UUID,                          -- the admin who generated it
-  created_at TIMESTAMP DEFAULT NOW()
-);
-
--- 1.2 seasons — the 3-month (configurable) unit of accountability
-CREATE TABLE IF NOT EXISTS seasons (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  number INT NOT NULL,
-  start_at TIMESTAMP NOT NULL,
-  end_at TIMESTAMP NOT NULL,
-  length_days INT NOT NULL,                     -- customizable via admin settings
-  starting_chip_allocation INT NOT NULL,        -- X chips per member at season start
-  status TEXT DEFAULT 'active',                 -- 'pending' | 'active' | 'closed'
-  bank_interest_rate DECIMAL DEFAULT 0.15,      -- 15% default (steep, "real casino")
-  no_show_tax INT DEFAULT 200,                  -- 200 CC default (per existing House Rule #3)
-  created_at TIMESTAMP DEFAULT NOW()
-);
-
--- 1.3 loans — the bank's credit at zero with interest
-CREATE TABLE IF NOT EXISTS loans (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  member_id UUID NOT NULL,
-  session_id UUID NOT NULL,
-  season_id UUID NOT NULL,
-  principal INT NOT NULL,
-  interest_rate DECIMAL NOT NULL,
-  accrued_interest INT DEFAULT 0,
-  amount_repaid INT DEFAULT 0,
-  is_paid_off BOOLEAN DEFAULT FALSE,
-  created_at TIMESTAMP DEFAULT NOW(),
-  paid_off_at TIMESTAMP
-);
-
--- 1.4 season_awards — Phoenix, Veteran, Whale, Drowning (per season)
-CREATE TABLE IF NOT EXISTS season_awards (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  season_id UUID NOT NULL,
-  member_id UUID NOT NULL,
-  award_type TEXT NOT NULL,                     -- 'phoenix' | 'veteran' | 'whale' | 'drowning'
-  value NUMERIC,                                -- the metric (e.g., paid-back amount, attendance %)
-  awarded_at TIMESTAMP DEFAULT NOW(),
-  UNIQUE(season_id, award_type)
-);
-
--- 1.5 chip_sets — preset chip configs (denominations, colors, reference photos)
-CREATE TABLE IF NOT EXISTS chip_sets (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name TEXT NOT NULL,
-  denominations JSONB NOT NULL,                 -- [{"color": "white", "value": 1}, ...]
-  reference_photos JSONB,                      -- {"white": "url", "red": "url", ...}
-  created_by_id UUID,
-  is_default BOOLEAN DEFAULT FALSE,
-  created_at TIMESTAMP DEFAULT NOW()
-);
-
--- =============================================================================
--- 2. Extend existing tables
--- =============================================================================
-
--- 2.1 members — add OAuth identity + working hand / net worth
-ALTER TABLE members
-  ADD COLUMN IF NOT EXISTS oauth_provider TEXT,                  -- 'apple' | 'google'
-  ADD COLUMN IF NOT EXISTS oauth_subject TEXT,                   -- the OAuth subject (stable user ID)
-  ADD COLUMN IF NOT EXISTS current_working_hand INT DEFAULT 0,   -- the active chip stack at the table
-  ADD COLUMN IF NOT EXISTS current_net_worth INT DEFAULT 0,      -- the persistent season CC balance
-  ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'member';           -- 'member' | 'admin'
-
--- 2.2 transactions — add category + game_type for unified chip economy
-ALTER TABLE transactions
-  ADD COLUMN IF NOT EXISTS category TEXT,        -- 'buy_in' | 'rebuy' | 'settlement' | 'loan_disbursement' | 'loan_repayment' | 'interest_debit' | 'no_show_tax'
-  ADD COLUMN IF NOT EXISTS game_type TEXT;       -- 'poker' | 'blackjack' | 'roulette' | 'cah' | 'muffin_time' | etc.
-
--- 2.3 events — add season, chip set, lifecycle timestamps
-ALTER TABLE events
-  ADD COLUMN IF NOT EXISTS season_id UUID,
-  ADD COLUMN IF NOT EXISTS chip_set_id UUID,
-  ADD COLUMN IF NOT EXISTS started_at TIMESTAMP,
-  ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP,
-  ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'planned';  -- 'planned' | 'active' | 'settling' | 'completed'
-
--- 2.4 event_attendance — add working hand, vision P&L, self-attest
-ALTER TABLE event_attendance
-  ADD COLUMN IF NOT EXISTS working_hand_start INT,
-  ADD COLUMN IF NOT EXISTS working_hand_end INT,
-  ADD COLUMN IF NOT EXISTS vision_pnl INT,
-  ADD COLUMN IF NOT EXISTS self_attest_status TEXT DEFAULT 'pending',  -- 'pending' | 'confirmed' | 'disputed'
-  ADD COLUMN IF NOT EXISTS admin_override_pnl INT,
-  ADD COLUMN IF NOT EXISTS cashout_photo_url TEXT;          -- Supabase Storage URL of the chip photo (auto-deleted after session)
-
--- =============================================================================
--- 3. Row-Level Security
+-- 1. Seasons
 -- =============================================================================
 --
--- v1 RLS is intentionally permissive — most things are publicly readable
--- for simplicity. We tighten in v2 as the iOS app's actual access patterns
--- become clear. The invites policy is the security-critical one.
+-- The 3-month (configurable) unit of accountability. The existing
+-- schema doesn't track seasons explicitly — every row in `events` and
+-- `transactions` is timestamped but not bucketed by season. This
+-- table provides the season structure the v1 plan requires for
+-- net_worth / awards / bank parameters.
 
--- 3.1 Enable RLS on the new tables
-ALTER TABLE invites ENABLE ROW LEVEL SECURITY;
-ALTER TABLE seasons ENABLE ROW LEVEL SECURITY;
-ALTER TABLE loans ENABLE ROW LEVEL SECURITY;
-ALTER TABLE season_awards ENABLE ROW LEVEL SECURITY;
-ALTER TABLE chip_sets ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS public.seasons (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  number INT NOT NULL UNIQUE,                              -- 1, 2, 3, ...
+  name TEXT,                                                -- "Season 1: The Inaugural"
+  start_at TIMESTAMP WITH TIME ZONE NOT NULL,
+  end_at TIMESTAMP WITH TIME ZONE NOT NULL,
+  length_days INT NOT NULL,                                 -- configurable via admin settings
+  starting_chip_allocation INT NOT NULL,                    -- X chips per member at season start
+  status TEXT NOT NULL DEFAULT 'active',                   -- 'pending' | 'active' | 'closed'
+  bank_interest_rate NUMERIC NOT NULL DEFAULT 0.15,         -- 15% default (steep, "real casino")
+  no_show_tax INT NOT NULL DEFAULT 200,                     -- 200 CC default (per existing House Rule #3)
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
 
--- 3.2 invites — public can read unused + unexpired tokens (for the
--- "validate invitation" flow in the iOS app). Used or expired rows
--- are hidden. Writes only via the service role (iOS admin uses the
--- service role server-side, not from the device).
-DROP POLICY IF EXISTS "Public can validate unused invites" ON invites;
-CREATE POLICY "Public can validate unused invites" ON invites
-  FOR SELECT USING (
-    is_used = false
-    AND (expires_at IS NULL OR expires_at > NOW())
-  );
-
--- 3.3 seasons — public can read active + closed seasons
-DROP POLICY IF EXISTS "Public can read seasons" ON seasons;
-CREATE POLICY "Public can read seasons" ON seasons
-  FOR SELECT USING (status IN ('active', 'closed'));
-
--- 3.4 loans — public read for v1 (will tighten in v2 to member-only)
-DROP POLICY IF EXISTS "Public can read loans" ON loans;
-CREATE POLICY "Public can read loans" ON loans
-  FOR SELECT USING (true);
-
--- 3.5 season_awards — public read
-DROP POLICY IF EXISTS "Public can read season_awards" ON season_awards;
-CREATE POLICY "Public can read season_awards" ON season_awards
-  FOR SELECT USING (true);
-
--- 3.6 chip_sets — public read
-DROP POLICY IF EXISTS "Public can read chip_sets" ON chip_sets;
-CREATE POLICY "Public can read chip_sets" ON chip_sets
-  FOR SELECT USING (true);
-
--- =============================================================================
--- 4. Indexes for the v1 hot paths
--- =============================================================================
-
--- Hot read: validate invitation by key
-CREATE INDEX IF NOT EXISTS idx_invites_key_active
-  ON invites (key) WHERE is_used = false;
-
--- Hot read: list active seasons
 CREATE INDEX IF NOT EXISTS idx_seasons_status_start
-  ON seasons (status, start_at DESC);
-
--- Hot read: member's loans in the active season
-CREATE INDEX IF NOT EXISTS idx_loans_member_season
-  ON loans (member_id, season_id);
-
--- Hot read: event_attendance for the active session
-CREATE INDEX IF NOT EXISTS idx_event_attendance_session
-  ON event_attendance (session_id);
-
--- Hot read: season_awards by season
-CREATE INDEX IF NOT EXISTS idx_season_awards_season
-  ON season_awards (season_id);
+  ON public.seasons (status, start_at DESC);
 
 -- =============================================================================
--- 5. Storage bucket for cashout photos (auto-deleted after session)
+-- 2. Loans (the Bank)
 -- =============================================================================
 --
--- Created via the SQL API. RLS on storage.objects is configured
--- alongside the table policies in v2. For v1, photos are uploaded
--- to the public 'cashouts' bucket and a Supabase Edge Function
--- deletes them after the session finalizes.
-INSERT INTO storage.buckets (id, name, public)
-  VALUES ('cashouts', 'cashouts', false)
-  ON CONFLICT (id) DO NOTHING;
+-- The Bank extends credit to members whose working hand hits zero.
+-- The loan has a principal, an interest rate, and is repaid from
+-- future winnings. Full repayment with interest = Phoenix badge.
+
+CREATE TABLE IF NOT EXISTS public.loans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  season_id UUID NOT NULL REFERENCES public.seasons(id) ON DELETE CASCADE,
+  principal INT NOT NULL,                                   -- the amount loaned at zero
+  interest_rate NUMERIC NOT NULL,                           -- the rate (e.g., 0.15)
+  accrued_interest INT NOT NULL DEFAULT 0,                  -- running interest tally
+  amount_repaid INT NOT NULL DEFAULT 0,                     -- amount paid back so far
+  outstanding_balance INT GENERATED ALWAYS AS               -- principal + interest - repaid
+    (principal + accrued_interest - amount_repaid) STORED,
+  is_paid_off BOOLEAN NOT NULL DEFAULT FALSE,                -- true when outstanding_balance = 0
+  taken_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),  -- when the loan was issued
+  paid_off_at TIMESTAMP WITH TIME ZONE,                     -- when fully repaid (nullable)
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_loans_member_season
+  ON public.loans (member_id, season_id);
+
+CREATE INDEX IF NOT EXISTS idx_loans_event
+  ON public.loans (event_id);
+
+-- A member can have at most one open loan per event (prevents
+-- marker-style marker stacking at zero). v1: hard constraint.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_loans_one_open_per_event
+  ON public.loans (member_id, event_id)
+  WHERE is_paid_off = FALSE;
+
+-- =============================================================================
+-- 3. Season Awards
+-- =============================================================================
+--
+-- Phoenix, Veteran, Whale, Drowning — the four season-end awards
+-- (per the v5 brainstorm). One row per (season, award_type).
+
+CREATE TABLE IF NOT EXISTS public.season_awards (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  season_id UUID NOT NULL REFERENCES public.seasons(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+  award_type TEXT NOT NULL,                                 -- 'phoenix' | 'veteran' | 'whale' | 'drowning'
+  value NUMERIC,                                            -- the metric (paid-back amount, attendance %)
+  context JSONB,                                            -- additional award context (e.g., loan details for Phoenix)
+  awarded_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  UNIQUE(season_id, award_type)                             -- one of each per season
+);
+
+CREATE INDEX IF NOT EXISTS idx_season_awards_season
+  ON public.season_awards (season_id);
+
+CREATE INDEX IF NOT EXISTS idx_season_awards_member
+  ON public.season_awards (member_id);
+
+-- =============================================================================
+-- 4. OAuth identity on members
+-- =============================================================================
+--
+-- The iOS app authenticates via Sign in with Apple / Google. The
+-- existing `members.telegram_id` covers the Telegram-based Felty
+-- auth (still useful — Felty continues to speak via Telegram for
+-- members who haven't migrated to iOS). The new columns let the
+-- same row be linked to an OAuth identity.
+
+ALTER TABLE public.members
+  ADD COLUMN IF NOT EXISTS oauth_provider TEXT,              -- 'apple' | 'google' | NULL
+  ADD COLUMN IF NOT EXISTS oauth_subject TEXT,               -- stable OAuth subject ID
+  ADD COLUMN IF NOT EXISTS current_working_hand INT NOT NULL DEFAULT 0;
+
+-- A member can have at most one OAuth identity per provider.
+-- v1: enforce at the iOS layer; add the DB constraint in v2.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_members_oauth_provider_subject
+  ON public.members (oauth_provider, oauth_subject)
+  WHERE oauth_provider IS NOT NULL;
+
+-- =============================================================================
+-- 5. RLS for the new tables
+-- =============================================================================
+--
+-- v1 RLS is intentionally permissive — read for everyone, write
+-- via service role (Edge Functions, admin scripts). Tighten in v2
+-- as the iOS app's access patterns become clear.
+
+ALTER TABLE public.seasons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.season_awards ENABLE ROW LEVEL SECURITY;
+
+-- Public read for all three (members can see seasons, their own
+-- loans, the season-end awards).
+DROP POLICY IF EXISTS "Public can read seasons" ON public.seasons;
+CREATE POLICY "Public can read seasons" ON public.seasons
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can read loans" ON public.loans;
+CREATE POLICY "Public can read loans" ON public.loans
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can read season_awards" ON public.season_awards;
+CREATE POLICY "Public can read season_awards" ON public.season_awards
+  FOR SELECT USING (true);
+
+-- Writes: only the service role bypasses RLS. The iOS app's anon
+-- key cannot insert/update these. Admin actions go through Edge
+-- Functions or the admin iOS surface (which uses the service role
+-- server-side, not from the device).
 
 -- =============================================================================
 -- End of 0001_init.sql
