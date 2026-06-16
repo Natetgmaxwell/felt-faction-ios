@@ -7,7 +7,7 @@ import SwiftUI
 /// - Settings (profile + sign out)
 /// - + Admin: Invite (admin surface for invite generation)
 /// - + Admin: Settle (admin live settlement board)
-private struct MainTabView: View {
+struct MainTabView: View {
     let role: AppState.Role
     @Environment(AppState.self) private var appState
 
