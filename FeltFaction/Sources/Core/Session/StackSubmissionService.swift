@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import UIKit
 
 /// Service for the chip-stack submission flow. Members take a
 /// photo of their end-of-night stack; the iOS app uploads it to
@@ -226,5 +227,28 @@ struct StackSubmissionInsert: Encodable {
         case eventId = "event_id"
         case imageURL = "image_url"
         case status
+    }
+}
+
+// MARK: - Errors
+
+/// Errors thrown by the stack submission flow.
+enum StackSubmissionError: Error, LocalizedError {
+    case imageEncodingFailed
+    case insertSucceededButRowMissing
+    case submissionNotFound
+    case timeout
+
+    var errorDescription: String? {
+        switch self {
+        case .imageEncodingFailed:
+            return "Failed to encode the photo."
+        case .insertSucceededButRowMissing:
+            return "Submission inserted but couldn't be read back."
+        case .submissionNotFound:
+            return "Submission not found."
+        case .timeout:
+            return "Vision is taking longer than expected. The House is patient."
+        }
     }
 }

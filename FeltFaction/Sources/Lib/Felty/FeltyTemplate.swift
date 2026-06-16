@@ -188,7 +188,7 @@ enum FeltyTemplate {
             return "Standings: \(top). The Bank observes."
 
         // MARK: Season
-        case .seasonStart(let number, let name):
+        case .seasonStart(_, _):
             return "Season {number} begins. {label}. The chips reset. The House is fresh. The Bank is open."
 
         case .seasonFinale(let phoenix, let veteran, let whale, let drowning):
@@ -201,7 +201,7 @@ enum FeltyTemplate {
             return "Season close. \(summary). The House tips its hat."
 
         // MARK: Admin / invite
-        case .inviteGenerated(_, _, let name):
+        case .inviteGenerated(_, _, _):
             return "The House has called{name}. The Felt Faction awaits. Tap to join: {url}"
 
         case .inviteAccepted(_, _):
