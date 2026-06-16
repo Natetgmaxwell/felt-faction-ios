@@ -1,0 +1,18 @@
+# Xcode build settings for Felt Faction.
+# This is a TEMPLATE. Copy to Supabase.xcconfig and fill in the real
+# Supabase anon key from your project's API settings.
+#
+#   cp Supabase.xcconfig.example Supabase.xcconfig
+#
+# The anon key is the public one (role: "anon" in the JWT payload).
+# NEVER put the service role key here — it bypasses RLS and must
+# only live in Edge Functions / local dev / CI secrets.
+
+// The Supabase project URL. Get this from your project's API
+// settings (Settings → API → Project URL).
+SUPABASE_URL = https://<your-project-ref>.supabase.co
+
+// The Supabase anon key. Get this from your project's API settings
+// (Settings → API → Project API keys → "anon" "public"). It starts
+// with "eyJ" and is the public JWT — safe to ship in the iOS app.
+SUPABASE_ANON_KEY = eyJhbG...VCJ9.<paste-the-rest-here>

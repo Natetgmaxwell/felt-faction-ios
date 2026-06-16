@@ -10,19 +10,12 @@ import Supabase
 /// Supabase Edge Functions.
 enum AppSupabase {
     static let client: SupabaseClient = {
-        guard let urlString = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String,
-              let url = URL(string: urlString),
-              let anonKey = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_ANON_KEY") as? String
-        else {
-            fatalError("""
-                Supabase URL or anon key missing from Info.plist.
-                Add SUPABASE_URL and SUPABASE_ANON_KEY to FeltFaction/Resources/Info.plist
-                before running the app.
-                """)
+        guard let url = URL(string: BuildConfig.supabaseURL) else {
+            fatalError("Invalid SUPABASE_URL: \(BuildConfig.supabaseURL)")
         }
         return SupabaseClient(
             supabaseURL: url,
-            supabaseKey: anonKey
+            supabaseKey: BuildConfig.supabaseAnonKey
         )
     }()
 }

@@ -35,3 +35,46 @@ extension ShapeStyle where Self == Color {
     /// The Felt Faction gold. Sharp, finance-noir, gold-on-dark.
     static var gold: Color { .gold }
 }
+
+// MARK: - Supabase configuration
+//
+// The anon key and project URL come from the Supabase.xcconfig build
+// settings file (gitignored — see Supabase.xcconfig.example for a
+// template). XcodeGen wires the xcconfig into the target's Debug +
+// Release configs (see project.yml), and the values are exposed as
+// `$(SUPABASE_URL)` and `$(SUPABASE_ANON_KEY)` in Info.plist and Swift.
+
+enum BuildConfig {
+    /// The Supabase project URL (read from Info.plist, populated
+    /// at build time from the Supabase.xcconfig file).
+    static let supabaseURL: String = {
+        guard let url = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_URL") as? String,
+              !url.isEmpty
+        else {
+            fatalError("""
+                SUPABASE_URL missing or empty. Set it in
+                FeltFaction/Resources/Supabase.xcconfig and rebuild.
+                See Supabase.xcconfig.example for the template.
+                """)
+        }
+        return url
+    }()
+
+    /// The Supabase anon key (read from Info.plist, populated at
+    /// build time from Supabase.xcconfig). The anon key is the
+    /// *public* one — safe to ship. RLS is the only thing keeping
+    /// the data private; the iOS app never holds the service-role
+    /// key.
+    static let supabaseAnonKey: String = {
+        guard let key = Bundle.main.object(forInfoDictionaryKey: "SUPABASE_ANON_KEY") as? String,
+              !key.isEmpty
+        else {
+            fatalError("""
+                SUPABASE_ANON_KEY missing or empty. Set it in
+                FeltFaction/Resources/Supabase.xcconfig and rebuild.
+                See Supabase.xcconfig.example for the template.
+                """)
+        }
+        return key
+    }()
+}

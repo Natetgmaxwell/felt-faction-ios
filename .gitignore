@@ -49,6 +49,14 @@ fastlane/test_output
 *.xcconfig
 !*.example.xcconfig
 
+# Supabase credentials — the real values are gitignored.
+# The .example file is committed as a template.
+**/Supabase.xcconfig
+!Supabase.xcconfig.example
+
+# Supabase CLI cache (created by `supabase link` and friends)
+supabase/.temp/
+
 # iOS Simulator
 *.log
 
