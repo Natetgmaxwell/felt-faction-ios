@@ -55,32 +55,33 @@ struct AuthService {
 
         // 1. Upsert the member row with the OAuth identity
         let displayName = oauthResult.displayName ?? ""
-        let upsertPayload: [String: AnyJSON] = [
-            "id": .string(userId.uuidString),
-            "name": .string(displayName),
-            "oauth_provider": .string(oauthResult.provider),
-            "oauth_subject": .string(oauthResult.subject),
-            "email": oauthResult.email.map { .string($0) } ?? .null,
-            "invite_key": .string(invite.code),
-            "joined_via_code": .string(invite.code),
-            "claimed_by_id": invite.createdBy.map { .string($0.uuidString) } ?? .null,
-            "onboarding_complete": .bool(false),
-            "broadcast_briefing": .bool(true),
-            "broadcast_reminder": .bool(true),
-            "broadcast_recap": .bool(true),
-        ]
+        let upsertPayload = MemberUpsert(
+            id: userId.uuidString,
+            name: displayName,
+            oauthProvider: oauthResult.provider,
+            oauthSubject: oauthResult.subject,
+            email: oauthResult.email,
+            inviteKey: invite.code,
+            joinedViaCode: invite.code,
+            claimedById: invite.createdBy?.uuidString,
+            onboardingComplete: false,
+            broadcastBriefing: true,
+            broadcastReminder: true,
+            broadcastRecap: true
+        )
         try await client
             .from("members")
             .upsert(upsertPayload)
             .execute()
 
         // 2. Mark the invite as used
+        let inviteUpdate = InviteUpdate(
+            usedAt: ISO8601DateFormatter().string(from: Date()),
+            usedByMemberId: userId.uuidString
+        )
         try await client
             .from("felty_invite_codes")
-            .update([
-                "used_at": .string(ISO8601DateFormatter().string(from: Date())),
-                "used_by_member_id": .string(userId.uuidString),
-            ])
+            .update(inviteUpdate)
             .eq("id", value: invite.id.uuidString)
             .execute()
 
@@ -143,6 +144,53 @@ struct AuthService {
                 nonce: nonce
             )
         )
+    }
+}
+
+// MARK: - Supabase payload structs
+
+/// Payload for upserting a `members` row after OAuth sign-in.
+/// Maps to the `oauth_provider`, `oauth_subject`, `invite_key`,
+/// `joined_via_code`, `claimed_by_id`, `onboarding_complete`,
+/// `broadcast_*` columns added by the v1 migration.
+struct MemberUpsert: Encodable {
+    let id: String
+    let name: String
+    let oauthProvider: String
+    let oauthSubject: String
+    let email: String?
+    let inviteKey: String
+    let joinedViaCode: String
+    let claimedById: String?
+    let onboardingComplete: Bool
+    let broadcastBriefing: Bool
+    let broadcastReminder: Bool
+    let broadcastRecap: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case oauthProvider = "oauth_provider"
+        case oauthSubject = "oauth_subject"
+        case email
+        case inviteKey = "invite_key"
+        case joinedViaCode = "joined_via_code"
+        case claimedById = "claimed_by_id"
+        case onboardingComplete = "onboarding_complete"
+        case broadcastBriefing = "broadcast_briefing"
+        case broadcastReminder = "broadcast_reminder"
+        case broadcastRecap = "broadcast_recap"
+    }
+}
+
+/// Payload for marking a `felty_invite_codes` row as used.
+struct InviteUpdate: Encodable {
+    let usedAt: String
+    let usedByMemberId: String
+
+    enum CodingKeys: String, CodingKey {
+        case usedAt = "used_at"
+        case usedByMemberId = "used_by_member_id"
     }
 }
 

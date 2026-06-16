@@ -56,12 +56,12 @@ struct StackSubmissionService {
             .getPublicURL(path: path)
 
         // 5. Insert the stack_submissions row (status = 'pending')
-        let payload: [String: AnyJSON] = [
-            "member_id": .string(memberId.uuidString),
-            "event_id": eventId.map { .string($0.uuidString) } ?? .null,
-            "image_url": .string(publicURL.absoluteString),
-            "status": .string("pending"),
-        ]
+        let payload = StackSubmissionInsert(
+            memberId: memberId.uuidString,
+            eventId: eventId?.uuidString,
+            imageURL: publicURL.absoluteString,
+            status: "pending"
+        )
         try await client
             .from("stack_submissions")
             .insert(payload)
@@ -209,5 +209,22 @@ struct StackSubmissionService {
                 task.cancel()
             }
         }
+    }
+}
+
+// MARK: - Supabase payload structs
+
+/// Payload for inserting a new `stack_submissions` row.
+struct StackSubmissionInsert: Encodable {
+    let memberId: String
+    let eventId: String?
+    let imageURL: String
+    let status: String
+
+    enum CodingKeys: String, CodingKey {
+        case memberId = "member_id"
+        case eventId = "event_id"
+        case imageURL = "image_url"
+        case status
     }
 }

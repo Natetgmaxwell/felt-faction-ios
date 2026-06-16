@@ -111,11 +111,17 @@ enum FeltyTemplate {
 
     /// The body of the message. Personalizations are applied at
     /// render time via `FeltyMessage.render()`.
+    ///
+    /// The body strings use `{key}` placeholders for values that
+    /// come from personalizations (set by the convenience builders
+    /// in `FeltyMessage.swift`). The associated values on the enum
+    /// cases are only used where they're directly interpolated
+    /// into the body — for the rest, we bind them to `_` to
+    /// suppress the "never used" warnings.
     var body: String {
         switch self {
         // MARK: Pre-session
-        case .briefing(let theme, let date, let chips, let location):
-            let dateStr = date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        case .briefing(let theme, _, _, let location):
             let loc = location.map { ". \($0)" } ?? ""
             return "The House calls. {date}, 7pm\(loc). The \(theme). Bring {chips}."
 
@@ -124,32 +130,30 @@ enum FeltyTemplate {
             let loc = location.map { " at \($0)" } ?? ""
             return "The floor is set. Tonight, {time}\(loc). The \(theme). Your seat awaits."
 
-        case .sessionStart(let theme, let count):
+        case .sessionStart(let theme, _):
             return "The House opens. {count} at the table. The \(theme) begins. Play."
 
         // MARK: Working hand
-        case .workingHandRefilled(let amount, let source):
+        case .workingHandRefilled:
             return "Working hand refilled. +{amount} from {source}. The House acknowledges."
 
-        case .rebuy(let amount):
+        case .rebuy:
             return "Rebuy confirmed. +{amount}. The Bank observes."
 
         // MARK: Bank
-        case .loanOffer(let amount, let rate):
-            let pct = Int(rate * 100)
+        case .loanOffer:
             return "The House extends credit. {amount} chips at {rate}%. Sign in blood (or just tap)."
 
-        case .loanAccepted(let amount, let rate):
-            let pct = Int(rate * 100)
+        case .loanAccepted:
             return "Loan open. {amount} at {rate}%. The Bank keeps the ledger. The House is patient."
 
-        case .loanRepayment(let amount, let remaining):
+        case .loanRepayment:
             return "Repayment: {amount}. Remaining: {remaining}. The Bank notes the progress."
 
-        case .loanPaidOff(let principal, let interest):
+        case .loanPaidOff:
             return "The debt is paid. {principal} principal, {interest} interest. The Phoenix rises. The House tips its hat."
 
-        case .bankInterestDebit(let amount, let remaining):
+        case .bankInterestDebit:
             return "The Bank debits interest. -{amount}. Remaining: {remaining}. The House is patient."
 
         // MARK: Settlement
@@ -159,14 +163,13 @@ enum FeltyTemplate {
         case .noShow:
             return "No show. The House charges the tax. The Bank notes the absence."
 
-        case .noShowTax(let amount):
+        case .noShowTax:
             return "No-show tax applied. -{amount}. The Bank notes the absence."
 
         case .stackReceived:
             return "Stack received. The House is counting. Stand by."
 
-        case .stackConfirmed(let value, let confidence):
-            let conf = Int(confidence * 100)
+        case .stackConfirmed:
             return "Stack confirmed. {value}. Confidence: {conf}%. The House thanks you for your patience."
 
         case .cashoutPending:
@@ -175,8 +178,7 @@ enum FeltyTemplate {
         case .settlementDispute:
             return "Disputed. The Pit Boss will judge. The House awaits the verdict."
 
-        case .settlementFinalized(let pnl, let total):
-            let sign = pnl >= 0 ? "+" : ""
+        case .settlementFinalized:
             return "Settled. {sign}{pnl}. {total} CC exchanged. The House acknowledges."
 
         // MARK: Standings
@@ -202,18 +204,18 @@ enum FeltyTemplate {
             return "Season close. \(summary). The House tips its hat."
 
         // MARK: Admin / invite
-        case .inviteGenerated(_, let url, let name):
+        case .inviteGenerated(_, _, let name):
             let placeholder = name.map { " \($0)" } ?? ""
             return "The House has called{placeholder}. The Felt Faction awaits. Tap to join: {url}"
 
-        case .inviteAccepted(_, let total):
+        case .inviteAccepted(_, _):
             return "Invitation accepted. The House has {total} members."
 
         // MARK: Onboarding
-        case .welcome(let tier):
+        case .welcome:
             return "Welcome to The House. {tier}. The House has been waiting. Don't Fold, Finance."
 
-        case .tierChange(let old, let new):
+        case .tierChange:
             return "You have ascended. {old} → {new}. The House bows. The Bank opens its vaults."
 
         // MARK: Generic

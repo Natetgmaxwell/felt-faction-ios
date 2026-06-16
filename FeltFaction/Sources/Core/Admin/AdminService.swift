@@ -35,12 +35,12 @@ struct AdminService {
         let code = Self.generateCode()
         let now = ISO8601DateFormatter().string(from: Date())
 
-        let payload: [String: AnyJSON] = [
-            "code": .string(code),
-            "created_by": .string(createdBy.uuidString),
-            "created_at": .string(now),
-            "expires_at": expiresAt.map { .string(ISO8601DateFormatter().string(from: $0)) } ?? .null,
-        ]
+        let payload = InviteInsert(
+            code: code,
+            createdBy: createdBy.uuidString,
+            createdAt: now,
+            expiresAt: expiresAt.map { ISO8601DateFormatter().string(from: $0) }
+        )
 
         try await client
             .from("felty_invite_codes")
@@ -157,5 +157,22 @@ enum AdminError: Error, LocalizedError {
         case .databaseError(let underlying):
             return "Admin operation failed: \(underlying.localizedDescription)"
         }
+    }
+}
+
+// MARK: - Supabase payload structs
+
+/// Payload for inserting a new `felty_invite_codes` row.
+struct InviteInsert: Encodable {
+    let code: String
+    let createdBy: String
+    let createdAt: String
+    let expiresAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case createdBy = "created_by"
+        case createdAt = "created_at"
+        case expiresAt = "expires_at"
     }
 }

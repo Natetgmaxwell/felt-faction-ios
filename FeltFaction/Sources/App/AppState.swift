@@ -8,6 +8,7 @@ import Supabase
 /// Driven by `@Observable` (iOS 17+). Inject via `.environment(appState)`
 /// at the WindowGroup root.
 @Observable
+@MainActor
 final class AppState {
     /// Auth state for the current user.
     enum AuthState: Equatable {
@@ -128,10 +129,10 @@ final class AppState {
             let tomorrow = now.addingTimeInterval(86_400)
             let events: [EventLite] = try await authService.client
                 .from("events")
+                .in("status", values: ["planned", "active", "settling"])
                 .select("id, date, theme, location, status, current_phase, phase_started_at, broadcast_status, last_broadcast_at, created_at, updated_at")
                 .lte("date", value: tomorrow)
                 .order("date", ascending: true)
-                .in("status", values: ["planned", "active", "settling"])
                 .limit(1)
                 .execute()
                 .value

@@ -58,13 +58,13 @@ final class PushNotificationManager: NSObject {
         do {
             let session = try await client.auth.session
             let userId = session.user.id
-            let payload: [String: AnyJSON] = [
-                "user_id": .string(userId.uuidString),
-                "device_token": .string(token),
-                "platform": .string("ios"),
-                "app_version": .string(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"),
-                "updated_at": .string(ISO8601DateFormatter().string(from: Date())),
-            ]
+            let payload = DeviceTokenUpsert(
+                userId: userId.uuidString,
+                deviceToken: token,
+                platform: "ios",
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0",
+                updatedAt: ISO8601DateFormatter().string(from: Date())
+            )
             try await client
                 .from("device_tokens")
                 .upsert(payload, onConflict: "user_id,device_token")
@@ -111,5 +111,24 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         await MainActor.run {
             self.handleUserInfo(response.notification.request.content.userInfo)
         }
+    }
+}
+
+// MARK: - Supabase payload structs
+
+/// Payload for upserting a `device_tokens` row.
+struct DeviceTokenUpsert: Encodable {
+    let userId: String
+    let deviceToken: String
+    let platform: String
+    let appVersion: String
+    let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case userId = "user_id"
+        case deviceToken = "device_token"
+        case platform
+        case appVersion = "app_version"
+        case updatedAt = "updated_at"
     }
 }

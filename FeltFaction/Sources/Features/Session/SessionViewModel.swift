@@ -88,13 +88,13 @@ final class SessionViewModel {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let payload: [String: AnyJSON] = [
-                "member_id": .string(member.id.uuidString),
-                "amount": .int(-amount),  // buy-in is a debit from net worth
-                "category": .string("buy_in"),
-                "event_id": .string(session.id.uuidString),
-                "description": .string("Self buy-in"),
-            ]
+            let payload = TransactionInsert(
+                memberId: member.id.uuidString,
+                amount: -amount,
+                category: "buy_in",
+                eventId: session.id.uuidString,
+                description: "Self buy-in"
+            )
             try await supabase.from("transactions").insert(payload).execute()
             self.workingHand += amount
             self.feltyMessage = FeltyMessage(.workingHandRefilled(
@@ -159,9 +159,10 @@ final class SessionViewModel {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
+            let payload = StackSubmissionDispute(status: "disputed")
             try await supabase
                 .from("stack_submissions")
-                .update(["status": .string("disputed")])
+                .update(payload)
                 .eq("id", value: submission.id.uuidString)
                 .execute()
             self.latestSubmission?.status = .disputed
@@ -181,4 +182,28 @@ final class SessionViewModel {
         feltyMessage = nil
         lastError = nil
     }
+}
+
+// MARK: - Supabase payload structs
+
+/// Payload for inserting a new `transactions` row.
+struct TransactionInsert: Encodable {
+    let memberId: String
+    let amount: Int
+    let category: String
+    let eventId: String
+    let description: String
+
+    enum CodingKeys: String, CodingKey {
+        case memberId = "member_id"
+        case amount
+        case category
+        case eventId = "event_id"
+        case description
+    }
+}
+
+/// Payload for disputing a `stack_submissions` row.
+struct StackSubmissionDispute: Encodable {
+    let status: String
 }
