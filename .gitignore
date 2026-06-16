@@ -67,3 +67,9 @@ FeltFaction.xcodeproj/
 # (xcodegen). It's gitignored. To regenerate:
 #   xcodegen
 # Then open FeltFaction.xcodeproj in Xcode.
+
+# xcodegen sometimes creates numbered duplicates of the .xcodeproj
+# (FeltFaction 2.xcodeproj, FeltFaction 3.xcodeproj, etc.) when it
+# can't write to the primary. Ignore all of them.
+FeltFaction*.xcodeproj/
+!FeltFaction.xcodeproj/
