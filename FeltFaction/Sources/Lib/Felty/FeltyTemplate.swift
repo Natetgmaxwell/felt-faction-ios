@@ -125,8 +125,7 @@ enum FeltyTemplate {
             let loc = location.map { ". \($0)" } ?? ""
             return "The House calls. {date}, 7pm\(loc). The \(theme). Bring {chips}."
 
-        case .reminder(let theme, let date, let location):
-            let timeStr = date.formatted(date: .omitted, time: .shortened)
+        case .reminder(let theme, _, let location):
             let loc = location.map { " at \($0)" } ?? ""
             return "The floor is set. Tonight, {time}\(loc). The \(theme). Your seat awaits."
 
@@ -184,14 +183,12 @@ enum FeltyTemplate {
         // MARK: Standings
         case .standingsUpdate(let top3):
             let top = top3.prefix(3).enumerated().map { i, e in
-                let sign = e.pnl >= 0 ? "+" : ""
                 return "\(i+1). \(e.name) {sign}\(e.pnl)"
             }.joined(separator: "  •  ")
             return "Standings: \(top). The Bank observes."
 
         // MARK: Season
         case .seasonStart(let number, let name):
-            let label = name ?? "Season \(number)"
             return "Season {number} begins. {label}. The chips reset. The House is fresh. The Bank is open."
 
         case .seasonFinale(let phoenix, let veteran, let whale, let drowning):
@@ -205,8 +202,7 @@ enum FeltyTemplate {
 
         // MARK: Admin / invite
         case .inviteGenerated(_, _, let name):
-            let placeholder = name.map { " \($0)" } ?? ""
-            return "The House has called{placeholder}. The Felt Faction awaits. Tap to join: {url}"
+            return "The House has called{name}. The Felt Faction awaits. Tap to join: {url}"
 
         case .inviteAccepted(_, _):
             return "Invitation accepted. The House has {total} members."

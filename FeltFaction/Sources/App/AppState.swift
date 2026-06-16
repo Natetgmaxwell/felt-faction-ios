@@ -129,8 +129,8 @@ final class AppState {
             let tomorrow = now.addingTimeInterval(86_400)
             let events: [EventLite] = try await authService.client
                 .from("events")
-                .in("status", values: ["planned", "active", "settling"])
                 .select("id, date, theme, location, status, current_phase, phase_started_at, broadcast_status, last_broadcast_at, created_at, updated_at")
+                .in("status", values: ["planned", "active", "settling"])
                 .lte("date", value: tomorrow)
                 .order("date", ascending: true)
                 .limit(1)

@@ -131,8 +131,8 @@ struct BriefingView: View {
                 }
                 let records: [AttendanceLite] = try await supabase
                     .from("event_attendance")
-                    .in("status", values: ["confirmed", "checked_in"])
                     .select("id, member_id, status")
+                    .in("status", values: ["confirmed", "checked_in"])
                     .eq("event_id", value: session.id.uuidString)
                     .execute()
                     .value
