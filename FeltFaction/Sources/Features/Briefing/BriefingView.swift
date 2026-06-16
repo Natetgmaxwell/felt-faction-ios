@@ -133,7 +133,7 @@ struct BriefingView: View {
                     .from("event_attendance")
                     .select("id, member_id, status")
                     .eq("event_id", value: session.id.uuidString)
-                    .in("status", ["confirmed", "checked_in"])
+                    .in("status", values: ["confirmed", "checked_in"])
                     .execute()
                     .value
                 attendance = records.map { r in

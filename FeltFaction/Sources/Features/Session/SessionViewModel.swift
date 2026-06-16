@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import Supabase
 
 /// The view model for the session lifecycle. Drives the member's
 /// flow through:

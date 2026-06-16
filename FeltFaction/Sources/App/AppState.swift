@@ -132,6 +132,7 @@ final class AppState {
                 .in("status", ["planned", "active", "settling"])
                 .lte("date", value: tomorrow)
                 .order("date", ascending: true)
+                .in("status", values: ["planned", "active", "settling"])
                 .limit(1)
                 .execute()
                 .value
