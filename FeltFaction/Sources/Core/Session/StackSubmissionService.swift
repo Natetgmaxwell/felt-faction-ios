@@ -115,22 +115,35 @@ struct StackSubmissionService {
         throw StackSubmissionError.timeout
     }
 
-    // MARK: - Realtime subscription (Phase 1.4)
+    // MARK: - Subscription (polling-based, free-tier compatible)
 
     /// Subscribe to changes on the `stack_submissions` table for a
     /// specific event. Returns an `AsyncStream` of `StackSubmission`
-    /// values. This is the v1 entry point for the live settlement
-    /// board — sub-100ms updates from the server.
+    /// values.
     ///
-    /// Uses Supabase Realtime channels (postgres_changes).
-    /// Falls back to polling every 3s if Realtime is unavailable.
+    /// **Polling-based, not Realtime.** Polls every `pollInterval`
+    /// seconds (default 3s). For a 6-player table the 3-second
+    /// latency is imperceptible — the trade-off is no requirement
+    /// for Supabase Realtime (which is a paid-tier feature on
+    /// hosted Supabase). When/if the user upgrades, this method
+    /// can be swapped to a Supabase Realtime channel for sub-100ms
+    /// updates; the AsyncStream interface is the same.
     func subscribeToEvent(
         eventId: UUID,
-        includeInitialSnapshot: Bool = true
+        includeInitialSnapshot: Bool = true,
+        pollInterval: TimeInterval = 3.0
     ) -> AsyncStream<StackSubmission> {
         AsyncStream { continuation in
             let task = Task {
-                // 1. Initial snapshot (all existing rows for the event)
+                // Track the last-known state per submission so we
+                // can detect changes (inserts, status changes,
+                // vision-completed updates) and yield them to the
+                // stream. This is how polling handles the same
+                // insert + update events the Realtime channel
+                // would.
+                var lastKnown: [UUID: StackSubmission] = [:]
+
+                // 1. Initial snapshot
                 if includeInitialSnapshot {
                     do {
                         let initial: [StackSubmission] = try await client
@@ -141,70 +154,60 @@ struct StackSubmissionService {
                             .execute()
                             .value
                         for s in initial {
+                            lastKnown[s.id] = s
                             continuation.yield(s)
                         }
                     } catch {
                         // Continue with the stream even if initial
-                        // snapshot fails — the live updates will
-                        // still flow
+                        // snapshot fails
                     }
                 }
 
-                // 2. Realtime channel for live updates
-                let channel = client.realtime.channel("stack_submissions:\(eventId.uuidString)")
-                let changeStream = channel.postgresChange(
-                    InsertAction.self,
-                    schema: "public",
-                    table: "stack_submissions"
-                )
-                let updateStream = channel.postgresChange(
-                    UpdateAction.self,
-                    schema: "public",
-                    table: "stack_submissions"
-                )
+                // 2. Polling loop
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
+                    do {
+                        let all: [StackSubmission] = try await client
+                            .from("stack_submissions")
+                            .select()
+                            .eq("event_id", value: eventId.uuidString)
+                            .order("created_at", ascending: true)
+                            .execute()
+                            .value
 
-                Task {
-                    for await insertion in changeStream {
-                        // Decode the inserted record into a StackSubmission
-                        if let submission = decodeStackSubmission(insertion.data) {
-                            continuation.yield(submission)
+                        for s in all {
+                            if let previous = lastKnown[s.id] {
+                                // Detect a meaningful change (status
+                                // transition, vision-completed update,
+                                // admin override)
+                                if previous.status != s.status
+                                    || previous.calculatedValue != s.calculatedValue
+                                    || previous.detectedChips != s.detectedChips
+                                    || previous.adminNotes != s.adminNotes {
+                                    continuation.yield(s)
+                                }
+                            } else {
+                                // New row
+                                continuation.yield(s)
+                            }
+                            lastKnown[s.id] = s
                         }
-                    }
-                }
 
-                Task {
-                    for await update in updateStream {
-                        if let submission = decodeStackSubmission(update.data) {
-                            continuation.yield(submission)
+                        // Drop rows that no longer exist (e.g., admin
+                        // deleted a submission) from the cache.
+                        let currentIds = Set(all.map { $0.id })
+                        for id in lastKnown.keys where !currentIds.contains(id) {
+                            lastKnown.removeValue(forKey: id)
                         }
+                    } catch {
+                        // Log and continue; the next poll will retry
                     }
                 }
-
-                await channel.subscribe()
-
-                continuation.onTermination = { _ in
-                    Task {
-                        await channel.unsubscribe()
-                    }
-                }
+                continuation.finish()
             }
             continuation.onTermination = { _ in
                 task.cancel()
             }
         }
-    }
-
-    // MARK: - Decode helpers
-
-    /// Decode a realtime change payload (a `[String: Any]` dict)
-    /// into a `StackSubmission`. The realtime API returns
-    /// loosely-typed data; we bridge it through JSON.
-    private func decodeStackSubmission(_ data: [String: Any]) -> StackSubmission? {
-        guard let json = try? JSONSerialization.data(withJSONObject: data) else {
-            return nil
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(StackSubmission.self, from: json)
     }
 }
