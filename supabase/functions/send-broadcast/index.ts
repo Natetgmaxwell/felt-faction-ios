@@ -193,8 +193,7 @@ serve(async (req: Request) => {
     JSON.stringify({
       ok: true,
       recipients: recipientIds.length,
-      sent: sent.length,
-      stubbed: true,
+      attempted: sent.length,
       sent: sent,
     }),
     { headers: { "Content-Type": "application/json" } }

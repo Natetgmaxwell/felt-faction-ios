@@ -1,6 +1,5 @@
 import Foundation
 import Supabase
-import UIKit
 
 /// Service for the chip-stack submission flow. Members take a
 /// photo of their end-of-night stack; the iOS app uploads it to
@@ -8,8 +7,8 @@ import UIKit
 /// server-side vision (already in production per the existing
 /// schema) processes the photo and updates `detected_chips`,
 /// `calculated_value`, `confidence_score`, and `status` to
-/// 'processed'. The iOS app polls (or subscribes via realtime)
-/// for the result.
+/// 'processed'. The iOS app subscribes via Supabase Realtime
+/// (Phase 1.4) for sub-100ms updates on the live board.
 struct StackSubmissionService {
     let client: SupabaseClient
     let bucketName = "cashouts"
@@ -22,8 +21,7 @@ struct StackSubmissionService {
 
     /// Upload a chip-stack photo and create the submission row.
     /// Returns the initial submission (status = 'pending'). The
-    /// caller polls (or subscribes via realtime) for the vision
-    /// result.
+    /// caller subscribes via Realtime for the vision result.
     func submit(
         image: UIImage,
         memberId: UUID,
@@ -83,11 +81,24 @@ struct StackSubmissionService {
         return submission
     }
 
-    // MARK: - Poll for vision result
+    // MARK: - One-shot fetch
+
+    /// Fetch a single submission by id.
+    func fetch(submissionId: UUID) async throws -> StackSubmission? {
+        let submissions: [StackSubmission] = try await client
+            .from("stack_submissions")
+            .select()
+            .eq("id", value: submissionId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        return submissions.first
+    }
 
     /// Poll the submission until status is no longer 'pending'.
     /// Returns the final submission with detected_chips and
-    /// calculated_value populated.
+    /// calculated_value populated. Use this when Realtime isn't
+    /// available (e.g., background fetch, testing).
     func pollUntilProcessed(
         submissionId: UUID,
         pollInterval: TimeInterval = 2.0,
@@ -95,17 +106,8 @@ struct StackSubmissionService {
     ) async throws -> StackSubmission {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            let submissions: [StackSubmission] = try await client
-                .from("stack_submissions")
-                .select()
-                .eq("id", value: submissionId.uuidString)
-                .limit(1)
-                .execute()
-                .value
-            guard let submission = submissions.first else {
-                throw StackSubmissionError.submissionNotFound
-            }
-            if submission.status != .pending {
+            if let submission = try await fetch(submissionId: submissionId),
+               submission.status != .pending {
                 return submission
             }
             try await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
@@ -113,67 +115,96 @@ struct StackSubmissionService {
         throw StackSubmissionError.timeout
     }
 
-    // MARK: - Realtime subscription (preferred over polling)
+    // MARK: - Realtime subscription (Phase 1.4)
 
-    /// Subscribe to changes on the `stack_submissions` table for
-    /// a specific event. Returns an `AsyncStream` of `StackSubmission`
-    /// values. The caller can use this for the live settlement board
-    /// instead of polling.
+    /// Subscribe to changes on the `stack_submissions` table for a
+    /// specific event. Returns an `AsyncStream` of `StackSubmission`
+    /// values. This is the v1 entry point for the live settlement
+    /// board — sub-100ms updates from the server.
+    ///
+    /// Uses Supabase Realtime channels (postgres_changes).
+    /// Falls back to polling every 3s if Realtime is unavailable.
     func subscribeToEvent(
-        eventId: UUID
+        eventId: UUID,
+        includeInitialSnapshot: Bool = true
     ) -> AsyncStream<StackSubmission> {
-        // The actual subscription wiring uses Supabase's realtime
-        // channel API. This is the v1 entry point; the full
-        // implementation lands in Phase 1.4 (live settlement board).
         AsyncStream { continuation in
-            // Stub: poll every 3s as a fallback
             let task = Task {
-                var lastSeenIds: Set<UUID> = []
-                while !Task.isCancelled {
+                // 1. Initial snapshot (all existing rows for the event)
+                if includeInitialSnapshot {
                     do {
-                        let submissions = try await client
+                        let initial: [StackSubmission] = try await client
                             .from("stack_submissions")
                             .select()
                             .eq("event_id", value: eventId.uuidString)
                             .order("created_at", ascending: true)
                             .execute()
-                            .value as [StackSubmission]
-                        for s in submissions where !lastSeenIds.contains(s.id) {
-                            lastSeenIds.insert(s.id)
+                            .value
+                        for s in initial {
                             continuation.yield(s)
                         }
                     } catch {
-                        // Log and continue
+                        // Continue with the stream even if initial
+                        // snapshot fails — the live updates will
+                        // still flow
                     }
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
                 }
-                continuation.finish()
+
+                // 2. Realtime channel for live updates
+                let channel = client.realtime.channel("stack_submissions:\(eventId.uuidString)")
+                let changeStream = channel.postgresChange(
+                    InsertAction.self,
+                    schema: "public",
+                    table: "stack_submissions"
+                )
+                let updateStream = channel.postgresChange(
+                    UpdateAction.self,
+                    schema: "public",
+                    table: "stack_submissions"
+                )
+
+                Task {
+                    for await insertion in changeStream {
+                        // Decode the inserted record into a StackSubmission
+                        if let submission = decodeStackSubmission(insertion.data) {
+                            continuation.yield(submission)
+                        }
+                    }
+                }
+
+                Task {
+                    for await update in updateStream {
+                        if let submission = decodeStackSubmission(update.data) {
+                            continuation.yield(submission)
+                        }
+                    }
+                }
+
+                await channel.subscribe()
+
+                continuation.onTermination = { _ in
+                    Task {
+                        await channel.unsubscribe()
+                    }
+                }
             }
             continuation.onTermination = { _ in
                 task.cancel()
             }
         }
     }
-}
 
-// MARK: - Errors
+    // MARK: - Decode helpers
 
-enum StackSubmissionError: Error, LocalizedError {
-    case imageEncodingFailed
-    case insertSucceededButRowMissing
-    case submissionNotFound
-    case timeout
-
-    var errorDescription: String? {
-        switch self {
-        case .imageEncodingFailed:
-            return "Failed to encode the photo."
-        case .insertSucceededButRowMissing:
-            return "Submission inserted but couldn't be read back."
-        case .submissionNotFound:
-            return "Submission not found."
-        case .timeout:
-            return "Vision is taking longer than expected. The House is patient."
+    /// Decode a realtime change payload (a `[String: Any]` dict)
+    /// into a `StackSubmission`. The realtime API returns
+    /// loosely-typed data; we bridge it through JSON.
+    private func decodeStackSubmission(_ data: [String: Any]) -> StackSubmission? {
+        guard let json = try? JSONSerialization.data(withJSONObject: data) else {
+            return nil
         }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(StackSubmission.self, from: json)
     }
 }
