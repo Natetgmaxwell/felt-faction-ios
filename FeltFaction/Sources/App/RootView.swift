@@ -1,11 +1,8 @@
 import SwiftUI
+import AuthenticationServices
 
 /// The root view. Routes between the auth flow and the main app
 /// based on the current `AppState`.
-///
-/// In v1 Phase 0, this is a placeholder. The real auth routing
-/// lands in 0.3 (Auth flow: invite token validation + Sign in with
-/// Apple + Google).
 struct RootView: View {
     @Environment(AppState.self) private var appState
 
@@ -36,26 +33,133 @@ private struct LoadingView: View {
     }
 }
 
+/// The pre-auth welcome view. Shows the Felt Faction brand, an
+/// optional invite code entry, and Sign in with Apple / Google.
 private struct WelcomeView: View {
+    @Environment(AppState.self) private var appState
+    @State private var inviteCode: String = ""
+    @State private var isValidatingCode = false
+
     var body: some View {
-        VStack(spacing: 24) {
-            Image(systemName: "suit.diamond.fill")
-                .font(.system(size: 72))
-                .foregroundStyle(.gold)
-            Text("Felt Faction")
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(.white)
-            Text("Don't Fold, Finance.")
-                .font(.title3)
-                .foregroundStyle(.gold)
-            Text("Enter your invitation to begin.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 24)
-            // TODO (0.3): invitation entry field + Sign in with Apple / Google
+        ScrollView {
+            VStack(spacing: 24) {
+                Spacer().frame(height: 60)
+
+                Image(systemName: "suit.diamond.fill")
+                    .font(.system(size: 72))
+                    .foregroundStyle(.gold)
+                Text("Felt Faction")
+                    .font(.largeTitle.weight(.bold))
+                    .foregroundStyle(.white)
+                Text("Don't Fold, Finance.")
+                    .font(.title3)
+                    .foregroundStyle(.gold)
+
+                Spacer().frame(height: 32)
+
+                inviteEntrySection
+
+                if let invite = appState.pendingInvite {
+                    Text("✓ Invitation accepted. Sign in below to continue.")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 32)
+                }
+
+                if let error = appState.lastAuthError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 32)
+                        .multilineTextAlignment(.center)
+                }
+
+                Spacer().frame(height: 24)
+
+                signInButtons
+
+                Spacer().frame(height: 16)
+
+                Text("By invitation only. The House is watching.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.bottom, 40)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
+    }
+
+    @ViewBuilder
+    private var inviteEntrySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Invitation code")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            HStack {
+                TextField("Enter your code", text: $inviteCode)
+                    .textFieldStyle(.plain)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(12)
+                    .background(.white.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(.white)
+                Button {
+                    Task {
+                        isValidatingCode = true
+                        await appState.validateInviteCode(inviteCode.trimmingCharacters(in: .whitespaces))
+                        isValidatingCode = false
+                    }
+                } label: {
+                    if isValidatingCode {
+                        ProgressView().tint(.gold)
+                    } else {
+                        Text("Apply").fontWeight(.semibold)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.gold)
+                .disabled(inviteCode.isEmpty || isValidatingCode)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var signInButtons: some View {
+        VStack(spacing: 12) {
+            // Sign in with Apple — the primary auth path
+            SignInWithAppleButton(.signIn) { request in
+                request.requestedScopes = [.fullName, .email]
+            } onCompletion: { result in
+                // The SignInWithAppleButton is a UIKit control; we use
+                // our SignInManager for the auth flow, but this button
+                // also kicks off the Apple auth. We trigger the same
+                // flow via AppState.signInWithApple() which uses
+                // SignInManager.startSignInWithApple().
+                appState.signInWithApple()
+            }
+            .signInWithAppleButtonStyle(.white)
+            .frame(height: 52)
+            .disabled(appState.isSigningIn)
+
+            // Continue with Google
+            Button {
+                Task { /* TODO (0.3): Google sign-in flow */ }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "g.circle.fill")
+                    Text("Continue with Google")
+                        .fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(.black)
+                .background(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .disabled(appState.isSigningIn)
+        }
     }
 }
 
@@ -64,7 +168,6 @@ private struct MainTabView: View {
 
     var body: some View {
         TabView {
-            // Member tabs
             Text("Briefing")
                 .tabItem { Label("Briefing", systemImage: "doc.text") }
             Text("Session")
@@ -74,7 +177,6 @@ private struct MainTabView: View {
             Text("Settings")
                 .tabItem { Label("Settings", systemImage: "gear") }
 
-            // Admin-only tabs (will be role-gated in 0.5)
             if role == .admin {
                 Text("Invite")
                     .tabItem { Label("Invite", systemImage: "person.badge.plus") }
@@ -82,5 +184,7 @@ private struct MainTabView: View {
                     .tabItem { Label("Settle", systemImage: "checkmark.circle") }
             }
         }
+        .tint(.gold)
+        .preferredColorScheme(.dark)
     }
 }

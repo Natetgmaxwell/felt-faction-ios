@@ -10,6 +10,9 @@ packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
     from: "2.0.0"
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: "7.0.0"
 
 targets:
   FeltFaction:
@@ -18,6 +21,8 @@ targets:
     sources:
       - path: FeltFaction/Sources
       - path: FeltFaction/Resources
+        excludes:
+          - "Supabase.xcconfig"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.feltfaction.app
@@ -34,9 +39,14 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         # Universal Links domain (configured in 0.9)
         # Associated Domains: applinks:feltfaction.app
+    configs:
+      Debug: FeltFaction/Resources/Supabase.xcconfig
+      Release: FeltFaction/Resources/Supabase.xcconfig
     dependencies:
       - package: Supabase
         product: Supabase
+      - package: GoogleSignIn
+        product: GoogleSignIn
   FeltFactionTests:
     type: bundle.unit-test
     platform: iOS
