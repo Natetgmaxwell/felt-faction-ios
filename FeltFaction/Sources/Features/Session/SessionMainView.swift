@@ -8,6 +8,7 @@ import PhotosUI
 struct SessionMainView: View {
     let session: Session
     let member: Member
+    @Environment(AppState.self) private var appState
     @State private var showingBuyIn = false
     @State private var showingCashout = false
 
@@ -35,8 +36,19 @@ struct SessionMainView: View {
                         Image(systemName: "creditcard")
                         Text("Working hand: \(member.currentWorkingHand ?? 0) CC")
                     }
+                    if let phase = session.currentPhase {
+                        HStack {
+                            Image(systemName: "circle.dashed")
+                            Text(phase == .phase1Casino ? "Phase I: Casino" : "Phase II: Social")
+                                .foregroundStyle(.gold)
+                        }
+                    }
                 } header: {
                     Text("Tonight")
+                } footer: {
+                    if appState.activeSession == nil {
+                        Text("No active session. The House is patient.")
+                    }
                 }
 
                 Section {
@@ -45,11 +57,13 @@ struct SessionMainView: View {
                     } label: {
                         Label("Buy In", systemImage: "arrow.up.circle.fill")
                     }
+                    .disabled(session.status != .active && session.status != .planned)
                     Button {
                         showingCashout = true
                     } label: {
                         Label("Cash Out", systemImage: "arrow.down.circle.fill")
                     }
+                    .disabled(session.status != .active)
                 } header: {
                     Text("Actions")
                 } footer: {

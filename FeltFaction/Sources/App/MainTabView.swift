@@ -13,12 +13,34 @@ private struct MainTabView: View {
 
     var body: some View {
         TabView {
-            BriefingView(session: nil, broadcast: nil)
+            BriefingView(session: appState.activeSession, broadcast: nil)
                 .tabItem { Label("Briefing", systemImage: "doc.text") }
 
             if let member = appState.currentMember {
-                SessionMainView(session: Session.placeholder, member: member)
+                if let session = appState.activeSession {
+                    SessionMainView(session: session, member: member)
+                        .tabItem { Label("Session", systemImage: "suit.spade") }
+                } else {
+                    NavigationStack {
+                        VStack(spacing: 16) {
+                            Image(systemName: "suit.diamond.fill")
+                                .font(.system(size: 48))
+                                .foregroundStyle(.gold)
+                            Text("No active session")
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                            Text("The House is patient. Check the Briefing for the next session.")
+                                .font(.subheadline)
+                                .foregroundStyle(.tertiary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 32)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black)
+                        .navigationTitle("Session")
+                    }
                     .tabItem { Label("Session", systemImage: "suit.spade") }
+                }
 
                 StandingsView(member: member)
                     .tabItem { Label("Standing", systemImage: "chart.line.uptrend.xyaxis") }
@@ -27,7 +49,7 @@ private struct MainTabView: View {
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gear") }
 
-            if role == .admin, let member = appState.currentMember {
+            if role == .admin {
                 NavigationStack {
                     GenerateInviteView()
                 }
@@ -36,28 +58,5 @@ private struct MainTabView: View {
         }
         .tint(.gold)
         .preferredColorScheme(.dark)
-    }
-}
-
-// MARK: - Preview helper for placeholder session
-
-extension Session {
-    /// A placeholder session for the MainTabView. The real
-    /// active session will be loaded by AppState from Supabase
-    /// in 2.1.
-    static var placeholder: Session {
-        Session(
-            id: UUID(),
-            date: Date(),
-            theme: "Texas Hold'em",
-            location: "Carwoola",
-            status: .planned,
-            createdAt: nil,
-            broadcastStatus: nil,
-            lastBroadcastAt: nil,
-            currentPhase: nil,
-            phaseStartedAt: nil,
-            updatedAt: nil
-        )
     }
 }

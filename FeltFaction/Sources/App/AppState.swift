@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Supabase
 
 /// The global app state. Single source of truth for auth, role,
 /// active season, and active session.
@@ -32,10 +33,11 @@ final class AppState {
     /// invite is invalid).
     var pendingInvite: Invite?
 
-    /// The active season (populated in v1 from Supabase).
+    /// The active season (populated from Supabase on sign-in).
     var activeSeason: Season?
 
-    /// The active session (populated in v1 from Supabase).
+    /// The active session — the most recent event with status 'active'
+    /// or 'planned' in the near future.
     var activeSession: Session?
 
     /// The auth service.
@@ -65,6 +67,8 @@ final class AppState {
             if let member = try await authService.currentMember() {
                 self.currentMember = member
                 self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
+                await loadActiveSeason()
+                await loadActiveSession()
             } else {
                 self.authState = .signedOut
             }
@@ -81,7 +85,76 @@ final class AppState {
             // Logged but not surfaced — sign-out should be best-effort.
         }
         self.currentMember = nil
+        self.activeSeason = nil
+        self.activeSession = nil
         self.authState = .signedOut
+    }
+
+    // MARK: - Active season + session
+
+    /// Load the active season from Supabase. Called on sign-in
+    /// and on pull-to-refresh in the Standings view.
+    func loadActiveSeason() async {
+        do {
+            let adminService = AdminService()
+            let seasons = try await adminService.listSeasons()
+            self.activeSeason = seasons.first { $0.status == .active }
+                ?? seasons.first { $0.status == .pending }
+        } catch {
+            // Best effort — Standings view handles the missing-season case
+        }
+    }
+
+    /// Load the active session from Supabase. The active session
+    /// is the most recent event with status 'active' or 'planned'
+    /// in the near future (next 24h).
+    func loadActiveSession() async {
+        do {
+            struct EventLite: Codable {
+                let id: UUID
+                let date: Date
+                let theme: String?
+                let location: String?
+                let status: String?
+                let current_phase: String?
+                let phase_started_at: Date?
+                let broadcast_status: String?
+                let last_broadcast_at: Date?
+                let created_at: Date?
+                let updated_at: Date?
+            }
+            // Get the next 24h of events with status 'active' or 'planned'
+            let now = Date()
+            let tomorrow = now.addingTimeInterval(86_400)
+            let events: [EventLite] = try await authService.client
+                .from("events")
+                .select("id, date, theme, location, status, current_phase, phase_started_at, broadcast_status, last_broadcast_at, created_at, updated_at")
+                .in("status", ["planned", "active", "settling"])
+                .lte("date", value: tomorrow)
+                .order("date", ascending: true)
+                .limit(1)
+                .execute()
+                .value
+            if let event = events.first {
+                self.activeSession = Session(
+                    id: event.id,
+                    date: event.date,
+                    theme: event.theme,
+                    location: event.location,
+                    status: Session.Status(rawValue: event.status ?? ""),
+                    createdAt: event.created_at,
+                    broadcastStatus: event.broadcast_status,
+                    lastBroadcastAt: event.last_broadcast_at,
+                    currentPhase: event.current_phase.flatMap { Session.Phase(rawValue: $0) },
+                    phaseStartedAt: event.phase_started_at,
+                    updatedAt: event.updated_at
+                )
+            } else {
+                self.activeSession = nil
+            }
+        } catch {
+            self.activeSession = nil
+        }
     }
 
     // MARK: - Invite flow
@@ -89,10 +162,6 @@ final class AppState {
     /// Handle a Universal Link or custom URL scheme that points at
     /// an invitation. Extracts the code, validates it, and stores
     /// the result in `pendingInvite` for the sign-in flow.
-    ///
-    /// Expected URL shapes:
-    /// - `feltfaction://invite/<code>` (custom URL scheme fallback)
-    /// - `https://feltfaction.app/invite/<code>` (Universal Link)
     func handleInviteURL(_ url: URL) async {
         guard let code = InvitationURLParser.extractToken(from: url) else {
             return
@@ -146,11 +215,18 @@ final class AppState {
                 self.currentMember = member
             }
 
-            // 3. Transition to signed-in
+            // 3. Load the active season + session
+            await loadActiveSeason()
+            await loadActiveSession()
+
+            // 4. Transition to signed-in
             if let member = self.currentMember {
                 self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
                 self.pendingInvite = nil
                 self.lastAuthError = nil
+
+                // 5. Register for push notifications now that we're signed in
+                await PushNotificationManager.shared.requestAuthorizationAndRegister()
             }
         } catch {
             self.lastAuthError = error.localizedDescription

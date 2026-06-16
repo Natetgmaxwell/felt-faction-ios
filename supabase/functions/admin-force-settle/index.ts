@@ -43,7 +43,7 @@ serve(async (req: Request) => {
       admin_notes: payload.admin_notes ?? null,
       processed_at: new Date().toISOString(),
     })
-    .eq("id", value: payload.submission_id)
+    .eq("id", payload.submission_id)
     .select()
     .single();
 
