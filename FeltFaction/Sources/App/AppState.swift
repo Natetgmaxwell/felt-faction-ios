@@ -52,4 +52,22 @@ final class AppState {
         currentMember = nil
         authState = .signedOut
     }
+
+    // MARK: - Invite URL handling (0.10)
+
+    /// Handle a Universal Link or custom URL scheme that points at
+    /// an invitation. Extracts the token, validates it, and routes
+    /// the app to the appropriate state.
+    ///
+    /// Expected URL shapes:
+    /// - `feltfaction://invite/<token>` (custom URL scheme fallback)
+    /// - `https://feltfaction.app/invite/<token>` (Universal Link)
+    func handleInviteURL(_ url: URL) async {
+        guard let token = InvitationURLParser.extractToken(from: url) else {
+            return
+        }
+        // TODO (0.3): validate the token via AuthService.validateInvitation,
+        // then transition the auth state to a "ready to sign in" state
+        // with the validated token pre-loaded for the OAuth flow.
+    }
 }

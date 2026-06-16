@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <title>Felt Faction — iOS App Required</title>
+    <style>
+        :root {
+            --gold: #d9b04d;
+            --gold-soft: #c89a3a;
+            --bg: #000000;
+            --text: #e6e6e6;
+            --text-dim: #888888;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 48px 24px;
+        }
+        .container {
+            max-width: 480px;
+            text-align: center;
+        }
+        .diamond {
+            font-size: 72px;
+            color: var(--gold);
+            margin-bottom: 16px;
+            line-height: 1;
+        }
+        h1 {
+            font-size: 36px;
+            font-weight: 700;
+            color: #ffffff;
+            margin-bottom: 8px;
+            letter-spacing: -0.02em;
+        }
+        .tagline {
+            font-size: 18px;
+            color: var(--gold);
+            font-style: italic;
+            margin-bottom: 32px;
+        }
+        .message {
+            font-size: 17px;
+            color: var(--text);
+            margin-bottom: 24px;
+        }
+        .message-secondary {
+            font-size: 14px;
+            color: var(--text-dim);
+            margin-bottom: 40px;
+        }
+        .button {
+            display: inline-block;
+            background: var(--gold);
+            color: #000;
+            padding: 16px 32px;
+            border-radius: 12px;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 17px;
+            transition: background 0.2s ease;
+        }
+        .button:hover { background: var(--gold-soft); }
+        .footer {
+            margin-top: 48px;
+            font-size: 12px;
+            color: var(--text-dim);
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="diamond">♦</div>
+        <h1>Felt Faction</h1>
+        <p class="tagline">Don't Fold, Finance.</p>
+        <p class="message">Felt Faction is an iOS app. Install it from the App Store, then come back to this link — your invitation will be waiting.</p>
+        <p class="message-secondary">Your invite link is preserved. Once the app is installed, tapping the original link in your messages will activate it.</p>
+        <a class="button" href="https://apps.apple.com/app/id000000000">Download for iOS</a>
+        <p class="footer">By invitation only</p>
+    </div>
+</body>
+</html>

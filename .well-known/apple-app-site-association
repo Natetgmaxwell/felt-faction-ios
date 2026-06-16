@@ -1,0 +1,18 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "37S7KT7W83.com.feltfaction.app"
+        ],
+        "components": [
+          {
+            "/": "/invite/*",
+            "comment": "Match invite tokens — the Universal Link target"
+          }
+        ]
+      }
+    ]
+  }
+}
