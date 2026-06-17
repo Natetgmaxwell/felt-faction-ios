@@ -136,6 +136,7 @@ private struct WelcomeView: View {
                 appState.signInWithApple()
             }
             .signInWithAppleButtonStyle(.white)
+            .frame(maxWidth: 500)
             .frame(height: 52)
             .disabled(appState.isSigningIn)
 
