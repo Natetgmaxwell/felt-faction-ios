@@ -23,6 +23,9 @@ targets:
       - path: FeltFaction/Resources
         excludes:
           - "Supabase.xcconfig.example"
+          - "Supabase.xcconfig"
+      - path: FeltFaction/Resources/Supabase.xcconfig
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.feltfaction.app
