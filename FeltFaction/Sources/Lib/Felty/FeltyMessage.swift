@@ -49,19 +49,33 @@ struct FeltyMessage {
 }
 
 // MARK: - Convenience builders
+//
+// Each builder wires the personalizations its template body
+// references. Builders are pure — they take domain types
+// (Member, Session, Loan, etc.) and return a `FeltyMessage`
+// ready to `render()`. The rule: every `{key}` in the template
+// body must be set by the builder, OR the call site must
+// accept that the cleanup regex will strip it to empty.
 
 extension FeltyMessage {
+
+    // MARK: Pre-session
+
     /// Build a Briefing message for a session.
     static func briefing(
         session: Session,
-        season: Season?,
-        chips: Int
+        chips: Int,
+        season: Season? = nil
     ) -> FeltyMessage {
         var p = FeltyPersonalizations()
         p.set("date", session.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+        p.set("time", session.date.formatted(date: .omitted, time: .shortened))
         p.set("chips", "\(chips)")
         p.setIfPresent("theme", session.theme)
         p.setIfPresent("location", session.location)
+        if let seasonName = season?.name {
+            p.set("season", seasonName)
+        }
         return FeltyMessage(.briefing(
             theme: session.theme ?? "regular table",
             sessionDate: session.date,
@@ -70,23 +84,50 @@ extension FeltyMessage {
         ), personalizations: p)
     }
 
-    /// Build a Welcome message for a new member.
-    static func welcome(member: Member) -> FeltyMessage {
+    /// Build a Reminder message for the morning of the session.
+    static func reminder(session: Session) -> FeltyMessage {
         var p = FeltyPersonalizations()
-        p.set("tier", member.tier?.displayName ?? "Walk-In")
-        p.set("name", member.name)
-        return FeltyMessage(.welcome(tier: member.tier?.displayName ?? "Walk-In"), personalizations: p)
+        p.set("time", session.date.formatted(date: .omitted, time: .shortened))
+        p.setIfPresent("theme", session.theme)
+        p.setIfPresent("location", session.location)
+        return FeltyMessage(.reminder(
+            theme: session.theme ?? "regular table",
+            sessionDate: session.date,
+            location: session.location
+        ), personalizations: p)
     }
 
-    /// Build a no-show tax message.
-    static func noShowTax(member: Member, amount: Int) -> FeltyMessage {
+    /// Build a session-start message.
+    static func sessionStart(session: Session, attendingCount: Int) -> FeltyMessage {
         var p = FeltyPersonalizations()
-        p.set("name", member.name)
+        p.set("count", "\(attendingCount)")
+        p.setIfPresent("theme", session.theme)
+        return FeltyMessage(.sessionStart(
+            theme: session.theme ?? "table",
+            attendingCount: attendingCount
+        ), personalizations: p)
+    }
+
+    // MARK: Working hand
+
+    /// Working hand refilled (from net worth, rebuy, etc.).
+    static func workingHandRefilled(amount: Int, source: String) -> FeltyMessage {
+        var p = FeltyPersonalizations()
         p.set("amount", "\(amount)")
-        return FeltyMessage(.noShowTax(amount: amount), personalizations: p)
+        p.set("source", source)
+        return FeltyMessage(.workingHandRefilled(amount: amount, source: source), personalizations: p)
     }
 
-    /// Build a loan offer message.
+    /// Rebuy from net worth.
+    static func rebuy(amount: Int) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("amount", "\(amount)")
+        return FeltyMessage(.rebuy(amount: amount), personalizations: p)
+    }
+
+    // MARK: The Bank (loans)
+
+    /// Loan offer when working hand hits zero.
     static func loanOffer(amount: Int, interestRate: Double) -> FeltyMessage {
         var p = FeltyPersonalizations()
         p.set("amount", "\(amount)")
@@ -94,7 +135,25 @@ extension FeltyMessage {
         return FeltyMessage(.loanOffer(amount: amount, interestRate: interestRate), personalizations: p)
     }
 
-    /// Build a loan paid-off message (Phoenix arc).
+    /// Loan accepted.
+    static func loanAccepted(loan: Loan) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("amount", "\(loan.principal)")
+        p.set("rate", "\(Int(loan.interestRate * 100))")
+        return FeltyMessage(.loanAccepted(amount: loan.principal, interestRate: loan.interestRate), personalizations: p)
+    }
+
+    /// Loan repayment (partial). The "remaining" is the loan's
+    /// current outstanding balance after this repayment.
+    static func loanRepayment(loan: Loan, amount: Int) -> FeltyMessage {
+        let remaining = max(0, loan.computedOutstandingBalance - amount)
+        var p = FeltyPersonalizations()
+        p.set("amount", "\(amount)")
+        p.set("remaining", "\(remaining)")
+        return FeltyMessage(.loanRepayment(amount: amount, remaining: remaining), personalizations: p)
+    }
+
+    /// Loan paid off (full repayment → Phoenix arc complete).
     static func loanPaidOff(loan: Loan) -> FeltyMessage {
         var p = FeltyPersonalizations()
         p.set("principal", "\(loan.principal)")
@@ -105,8 +164,118 @@ extension FeltyMessage {
         ), personalizations: p)
     }
 
-    /// Build an invite-generated message (for the share sheet).
-    static func inviteGenerated(inviteURL: String, memberName: String?) -> FeltyMessage {
+    /// Bank debits interest.
+    static func bankInterestDebit(loan: Loan, amount: Int) -> FeltyMessage {
+        let remaining = max(0, loan.computedOutstandingBalance - amount)
+        var p = FeltyPersonalizations()
+        p.set("amount", "\(amount)")
+        p.set("remaining", "\(remaining)")
+        return FeltyMessage(.bankInterestDebit(amount: amount, remaining: remaining), personalizations: p)
+    }
+
+    // MARK: Settlement
+
+    /// Session end — kickoff for cashouts.
+    static func sessionEnd(session: Session) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("time", session.date.formatted(date: .omitted, time: .shortened))
+        p.setIfPresent("theme", session.theme)
+        return FeltyMessage(.sessionEnd, personalizations: p)
+    }
+
+    /// No-show (member didn't show up after claiming).
+    static func noShow() -> FeltyMessage {
+        FeltyMessage(.noShow)
+    }
+
+    /// No-show tax applied.
+    static func noShowTax(amount: Int) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("amount", "\(amount)")
+        return FeltyMessage(.noShowTax(amount: amount), personalizations: p)
+    }
+
+    /// Chip stack photo received, vision is processing.
+    static func stackReceived() -> FeltyMessage {
+        FeltyMessage(.stackReceived)
+    }
+
+    /// Chip stack vision confirmed.
+    static func stackConfirmed(calculatedValue: Int, confidence: Double) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("value", "\(calculatedValue)")
+        p.set("conf", "\(Int(confidence * 100))")
+        return FeltyMessage(.stackConfirmed(calculatedValue: calculatedValue, confidence: confidence), personalizations: p)
+    }
+
+    /// Cashout pending Connor's review.
+    static func cashoutPending() -> FeltyMessage {
+        FeltyMessage(.cashoutPending)
+    }
+
+    /// Member disputes their calculated value.
+    static func settlementDispute() -> FeltyMessage {
+        FeltyMessage(.settlementDispute)
+    }
+
+    /// Settlement finalized for the member.
+    static func settlementFinalized(pnl: Int, totalCCExchanged: Int) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("sign", pnl >= 0 ? "+" : "")
+        p.set("pnl", "\(pnl)")
+        p.set("total", "\(totalCCExchanged)")
+        return FeltyMessage(.settlementFinalized(pnl: pnl, totalCCExchanged: totalCCExchanged), personalizations: p)
+    }
+
+    // MARK: Standings
+
+    /// Live standings update (mid-session).
+    static func standingsUpdate(top3: [LeaderboardEntry]) -> FeltyMessage {
+        // The template body formats top3 directly from the enum
+        // case's associated values. No personalizations needed —
+        // but we expose the data for future reformat hooks.
+        return FeltyMessage(.standingsUpdate(top3: top3))
+    }
+
+    // MARK: Season
+
+    /// Season start.
+    static func seasonStart(season: Season) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("number", "\(season.number)")
+        p.set("label", season.name ?? "")
+        return FeltyMessage(.seasonStart(seasonNumber: season.number, seasonName: season.name), personalizations: p)
+    }
+
+    /// Season finale (with award winners).
+    static func seasonFinale(
+        season: Season,
+        phoenix: String? = nil,
+        veteran: String? = nil,
+        whale: String? = nil,
+        drowning: String? = nil
+    ) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("number", "\(season.number)")
+        p.setIfPresent("phoenix", phoenix)
+        p.setIfPresent("veteran", veteran)
+        p.setIfPresent("whale", whale)
+        p.setIfPresent("drowning", drowning)
+        return FeltyMessage(.seasonFinale(
+            phoenix: phoenix,
+            veteran: veteran,
+            whale: whale,
+            drowning: drowning
+        ), personalizations: p)
+    }
+
+    // MARK: Admin / invite
+
+    /// Invite generated by admin (for share-sheet text). The
+    /// `{name}` and `{url}` placeholders are both wired — the
+    /// template body is "The House has called{name}. The Felt
+    /// Faction awaits. Tap to join: {url}".
+    static func inviteGenerated(inviteURL: String, memberName: String? = nil) -> FeltyMessage {
         var p = FeltyPersonalizations()
         p.set("url", inviteURL)
         p.setIfPresent("name", memberName)
@@ -115,5 +284,37 @@ extension FeltyMessage {
             inviteURL: inviteURL,
             memberName: memberName
         ), personalizations: p)
+    }
+
+    /// Invite accepted by a new member.
+    static func inviteAccepted(memberName: String, totalMembers: Int) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("name", memberName)
+        p.set("total", "\(totalMembers)")
+        return FeltyMessage(.inviteAccepted(memberName: memberName, totalMembers: totalMembers), personalizations: p)
+    }
+
+    // MARK: Onboarding
+
+    /// Welcome to the House (first sign-in).
+    static func welcome(tier: String) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("tier", tier)
+        return FeltyMessage(.welcome(tier: tier), personalizations: p)
+    }
+
+    /// Tier change.
+    static func tierChange(oldTier: String, newTier: String) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("old", oldTier)
+        p.set("new", newTier)
+        return FeltyMessage(.tierChange(oldTier: oldTier, newTier: newTier), personalizations: p)
+    }
+
+    // MARK: Generic
+
+    /// Generic House acknowledgment with a custom message.
+    static func theHouseAcknowledges(_ message: String) -> FeltyMessage {
+        FeltyMessage(.theHouseAcknowledges(message: message))
     }
 }
