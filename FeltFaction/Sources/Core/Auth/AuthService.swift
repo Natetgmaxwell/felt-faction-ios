@@ -145,6 +145,63 @@ struct AuthService {
             )
         )
     }
+
+    // MARK: - Vault unlock (post-sign-in invite linking)
+    //
+    // The post-sign-in path: the user already has a Supabase
+    // session, but their `members.invite_key` is nil (e.g.,
+    // brand-new user, or returning user whose original code
+    // was never linked). The InvitationGateView prompts them
+    // to enter a code; this method validates and links it.
+
+    /// Link an invitation to an existing member (the
+    /// post-sign-in vault path). Updates the member row's
+    /// `invite_key` and `claimed_by_id` columns, marks the
+    /// invite row as used, and returns the updated member.
+    ///
+    /// **Difference from `consumeInvitation`:** that method
+    /// is the create-from-OAuth path (no member row exists
+    /// yet). This method is the link-existing-member path
+    /// (the member row exists, the OAuth identity is already
+    /// recorded, we just need to attach the invite).
+    func linkInvitationToMember(memberId: UUID, invite: Invite) async throws -> Member {
+        // 1. Update the member row: set invite_key, joined_via_code,
+        //    claimed_by_id. The OAuth identity fields (oauth_provider,
+        //    oauth_subject) are NOT touched — the member was already
+        //    created from OAuth in a prior call.
+        let updatePayload = MemberInviteLink(
+            inviteKey: invite.code,
+            joinedViaCode: invite.code,
+            claimedById: invite.createdBy?.uuidString
+        )
+        try await client
+            .from("members")
+            .update(updatePayload)
+            .eq("id", value: memberId.uuidString)
+            .execute()
+
+        // 2. Mark the invite as used. The used_by_member_id is
+        //    the same as memberId (the member who just unlocked).
+        let inviteUpdate = InviteUpdate(
+            usedAt: ISO8601DateFormatter().string(from: Date()),
+            usedByMemberId: memberId.uuidString
+        )
+        try await client
+            .from("felty_invite_codes")
+            .update(inviteUpdate)
+            .eq("id", value: invite.id.uuidString)
+            .execute()
+
+        // 3. Fetch the resulting member
+        guard let member = try await fetchMember(id: memberId) else {
+            throw AuthError.databaseError(underlying: NSError(
+                domain: "AuthService",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Member row missing after link"]
+            ))
+        }
+        return member
+    }
 }
 
 // MARK: - Supabase payload structs
@@ -191,6 +248,21 @@ struct InviteUpdate: Encodable {
     enum CodingKeys: String, CodingKey {
         case usedAt = "used_at"
         case usedByMemberId = "used_by_member_id"
+    }
+}
+
+/// Payload for linking an existing member to an invite
+/// (the post-sign-in vault path). Touches only the 3 invite-
+/// related columns; OAuth fields are preserved.
+struct MemberInviteLink: Encodable {
+    let inviteKey: String
+    let joinedViaCode: String
+    let claimedById: String?
+
+    enum CodingKeys: String, CodingKey {
+        case inviteKey = "invite_key"
+        case joinedViaCode = "joined_via_code"
+        case claimedById = "claimed_by_id"
     }
 }
 

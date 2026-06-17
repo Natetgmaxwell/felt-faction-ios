@@ -11,10 +11,29 @@ import Supabase
 @MainActor
 final class AppState {
     /// Auth state for the current user.
+    ///
+    /// **State machine (2026-06-17, post `d6879b4`):**
+    /// - `.unknown` — initial, before `refreshAuth()` runs
+    /// - `.signedOut` — no user session; WelcomeView
+    /// - `.signedIn(Role)` — session exists, member has an
+    ///   `invite_key` set; full access to MainTabView
+    /// - `.vaultLocked(Role)` — session exists, member has NO
+    ///   `invite_key`; InvitationGateView ("the vault") blocks
+    ///   access to MainTabView until the user enters a valid
+    ///   code
+    ///
+    /// The vault state replaces the previous "must enter the
+    /// code BEFORE Sign in with Apple" pattern. Returning
+    /// users whose Supabase session expired re-sign in and
+    /// land in `.signedIn` directly (the DB remembers their
+    /// `invite_key`). New users sign in and land in
+    /// `.vaultLocked` — they enter the code, the DB updates,
+    /// they unlock to `.signedIn`.
     enum AuthState: Equatable {
         case unknown                  // not yet determined (boot)
-        case signedOut                // no user, or pending invite
-        case signedIn(Role)           // user is authenticated
+        case signedOut                // no user session
+        case signedIn(Role)           // session exists, member is fully onboarded
+        case vaultLocked(Role)        // session exists, but invite_key is nil
     }
 
     /// User role. Drives the navigation (admin sees admin tabs).
@@ -63,11 +82,25 @@ final class AppState {
 
     /// Re-check the auth state with Supabase. Called on app launch
     /// and after sign-in / sign-out events.
+    ///
+    /// Routes the user to the right landing screen based on
+    /// their `invite_key`:
+    /// - Has `invite_key` → `.signedIn(role)` → MainTabView
+    /// - No `invite_key` → `.vaultLocked(role)` → InvitationGateView
     func refreshAuth() async {
         do {
             if let member = try await authService.currentMember() {
                 self.currentMember = member
-                self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
+                let role: Role = member.isAdmin == true ? .admin : .member
+                if member.inviteKey == nil {
+                    // Returning user with no invite on file (or
+                    // brand-new user who just signed in) → vault.
+                    self.authState = .vaultLocked(role)
+                } else {
+                    // Returning user with a valid invite → straight
+                    // in. The DB remembers.
+                    self.authState = .signedIn(role)
+                }
                 await loadActiveSeason()
                 await loadActiveSession()
             } else {
@@ -188,6 +221,70 @@ final class AppState {
         self.lastAuthError = nil
     }
 
+    /// Unlock the vault. Called by `InvitationGateView` after
+    /// the user enters their invitation code in the post-sign-in
+    /// "vault" state.
+    ///
+    /// Two paths:
+    /// 1. **`pendingInvite` is set** (from a Universal Link) — use
+    ///    the already-validated invite. The user just taps Unlock
+    ///    on the pre-filled code. This is the frictionless path.
+    /// 2. **No `pendingInvite`** — validate the user-entered
+    ///    `code` first (against `felty_invite_codes`), then
+    ///    consume it.
+    ///
+    /// On success: the member's `invite_key` is updated in the
+    /// DB, the invite is marked as used, the auth state
+    /// transitions to `.signedIn(role)`, the season/session load,
+    /// and push notifications register.
+    func completeVaultUnlock(code: String? = nil) async {
+        guard let member = currentMember else {
+            lastAuthError = "No active member"
+            return
+        }
+
+        // 1. Resolve the invite (either the pre-validated pending
+        //    one, or validate the user-entered code)
+        let invite: Invite
+        if let pending = pendingInvite {
+            invite = pending
+        } else if let code = code,
+                  !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            do {
+                invite = try await authService.validateInvitation(code)
+            } catch {
+                lastAuthError = error.localizedDescription
+                return
+            }
+        } else {
+            lastAuthError = "Enter your invitation code"
+            return
+        }
+
+        // 2. Link the invite to the member + mark as used
+        isSigningIn = true
+        defer { isSigningIn = false }
+        do {
+            let updated = try await authService.linkInvitationToMember(
+                memberId: member.id,
+                invite: invite
+            )
+            self.currentMember = updated
+            self.pendingInvite = nil
+            self.lastAuthError = nil
+            self.authState = .signedIn(updated.isAdmin == true ? .admin : .member)
+
+            // 3. Load the active season + session
+            await loadActiveSeason()
+            await loadActiveSession()
+
+            // 4. Register for push notifications now that we're signed in
+            await PushNotificationManager.shared.requestAuthorizationAndRegister()
+        } catch {
+            self.lastAuthError = error.localizedDescription
+        }
+    }
+
     // MARK: - Sign-in flows
 
     /// Complete the Sign in with Apple flow. Called by the
@@ -195,18 +292,23 @@ final class AppState {
     /// `RootView.swift` with the identity token from the Apple ID
     /// sheet.
     ///
-    /// Two paths from here:
-    /// 1. **Pre-sign-in invite** — the user entered a code in
-    ///    `WelcomeView` before tapping Sign in with Apple. The
-    ///    `consumeInvitation` path creates the member row + marks
-    ///    the invite as used.
-    /// 2. **No pre-sign-in invite** — the user signed in without a
-    ///    code (new user). The `createMemberFromOAuth` path
-    ///    creates the member row from just the OAuth identity. The
-    ///    post-sign-in `InvitationGateView` (designed in
-    ///    `design/felt-faction-invitation-flow`) handles the
-    ///    invite later — it fires for any member whose
-    ///    `claimed_by_id` is null.
+    /// Three paths from here:
+    /// 1. **Pre-sign-in invite + existing user** — the user
+    ///    entered a code in `WelcomeView` before tapping Sign in
+    ///    with Apple (cold-opener path). The `consumeInvitation`
+    ///    path creates the member row + marks the invite as used.
+    /// 2. **Pre-sign-in invite + new user** — same as above, but
+    ///    the member row is upserted from OAuth identity + invite
+    ///    key. Lands in `.signedIn` (the invite is consumed).
+    /// 3. **No pre-sign-in invite** — the user signed in without a
+    ///    code (returning user with expired session, or brand
+    ///    new user). The `createMemberFromOAuth` path creates the
+    ///    member row from just the OAuth identity. The state
+    ///    machine in `refreshAuth` (called below) routes to
+    ///    `.signedIn` (returning user with `invite_key` already
+    ///    set) or `.vaultLocked` (brand new user, or returning
+    ///    user without `invite_key` — they enter the code in
+    ///    `InvitationGateView` to unlock).
     func completeSignInWithApple(idToken: String, displayName: String? = nil, email: String? = nil) async {
         isSigningIn = true
         defer { isSigningIn = false }
@@ -215,41 +317,46 @@ final class AppState {
             try await authService.signInWithApple(idToken: idToken, nonce: "")
 
             // 2. Build the OAuthResult for member creation
-            //    (The struct's stored-property order is
-            //    provider, subject, email, displayName — Swift
-            //    requires that order in the memberwise initializer.)
             let oauthResult = OAuthResult(
                 provider: "apple",
-                subject: "",  // Apple doesn't surface the subject to the app
+                subject: "",
                 email: email,
                 displayName: displayName
             )
 
             // 3. Create or update the member row
             if let invite = pendingInvite {
-                // User entered a pre-sign-in invite code — consume it
+                // Universal Link or pre-typed code path: consume it
                 let member = try await authService.consumeInvitation(invite, oauthResult: oauthResult)
                 self.currentMember = member
+                // After consume, invite_key is set → .signedIn
+                self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
+                self.pendingInvite = nil
             } else {
-                // New user without a pre-sign-in invite — create
-                // the member row from OAuth alone. The post-sign-in
-                // gate handles the invite.
+                // New user or returning user without a pre-typed
+                // code. createMemberFromOAuth handles both:
+                // returning users keep their existing fields
+                // (incl. invite_key if set), new users start with
+                // invite_key = nil.
                 let member = try await authService.createMemberFromOAuth(oauthResult)
                 self.currentMember = member
+                // Route based on whether the member already has
+                // an invite_key. Returning user with one → straight
+                // in. New user / no invite → vault.
+                let role: Role = member.isAdmin == true ? .admin : .member
+                if member.inviteKey == nil {
+                    self.authState = .vaultLocked(role)
+                } else {
+                    self.authState = .signedIn(role)
+                }
             }
 
             // 4. Load the active season + session
             await loadActiveSeason()
             await loadActiveSession()
 
-            // 5. Transition to signed-in
-            if let member = self.currentMember {
-                self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
-                self.pendingInvite = nil
-                self.lastAuthError = nil
-                // 6. Register for push notifications now that we're signed in
-                await PushNotificationManager.shared.requestAuthorizationAndRegister()
-            }
+            // 5. Register for push notifications now that we're signed in
+            await PushNotificationManager.shared.requestAuthorizationAndRegister()
         } catch {
             self.lastAuthError = error.localizedDescription
         }

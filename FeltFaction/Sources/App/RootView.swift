@@ -14,6 +14,8 @@ struct RootView: View {
             WelcomeView()
         case .signedIn(let role):
             MainTabView(role: role)
+        case .vaultLocked(let role):
+            InvitationGateView(role: role)
         }
     }
 }
@@ -33,28 +35,30 @@ private struct LoadingView: View {
     }
 }
 
-/// The pre-auth welcome view. Shows the Felt Faction brand, a
-/// prominent invite code entry, and the Sign in with Apple / Google
-/// buttons — gated on a valid invite so the user is *asked* to
-/// enter their join code, not silently allowed to skip it.
+/// The pre-auth welcome view. Shown when the user has no
+/// Supabase session. The SiwA button is always available —
+/// there is no pre-sign-in gate. After SiwA, the user lands
+/// in either `MainTabView` (returning user with a valid
+/// `invite_key` — the DB remembers) or `InvitationGateView`
+/// (the "vault", for users without a code).
+///
+/// **Pre-sign-in invite is still honored:** if `pendingInvite`
+/// is set (from a Universal Link tap), the user sees a
+/// confirmation banner — "We have your invite. Sign in to
+/// claim it." The code is NOT consumed here; it's consumed
+/// after SiwA in the Universal Link case via
+/// `completeSignInWithApple`, or in the vault via
+/// `completeVaultUnlock`.
 private struct WelcomeView: View {
     @Environment(AppState.self) private var appState
-    @FocusState private var inviteFieldFocused: Bool
-    @State private var inviteCode: String = ""
-    @State private var isValidatingCode = false
-
-    /// True when the user has a valid pending invite AND a sign-in
-    /// isn't already in flight. Drives the sign-in button enabled
-    /// state — the gate.
-    private var canSignIn: Bool {
-        appState.pendingInvite != nil && !appState.isSigningIn
-    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 28) {
                 brandSection
-                gateSection
+                if appState.pendingInvite != nil {
+                    pendingInviteBanner
+                }
                 signInSection
                 footer
             }
@@ -85,138 +89,45 @@ private struct WelcomeView: View {
         }
     }
 
-    // MARK: - Gate (the invite code entry + status)
+    // MARK: - Pending invite banner
 
+    /// Shown when a Universal Link was tapped before the user
+    /// opened the app. The `pendingInvite` is already
+    /// validated; the user just needs to sign in to claim it.
     @ViewBuilder
-    private var gateSection: some View {
-        VStack(spacing: 16) {
-            // Headline — makes the "by invitation only" promise
-            // explicit and front-and-center, not buried in a footer.
-            Text("Invitation required")
-                .font(.headline)
-                .foregroundStyle(.white)
-                .accessibilityAddTraits(.isHeader)
-
-            Text("Enter the code from your invite. New members get one from the admin.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-
-            inviteEntryField
-
-            statusBanner
+    private var pendingInviteBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundStyle(.green)
+            Text("We have your invite. Sign in to claim it.")
+                .font(.caption)
+                .foregroundStyle(.green)
         }
-        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(.white.opacity(0.05))
+            RoundedRectangle(cornerRadius: 10)
+                .fill(.green.opacity(0.08))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(
-                            appState.pendingInvite != nil ? Color.green.opacity(0.5) : .white.opacity(0.1),
-                            lineWidth: 1
-                        )
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(.green.opacity(0.4), lineWidth: 1)
                 )
         )
-        .animation(.easeInOut(duration: 0.2), value: appState.pendingInvite != nil)
+        .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
-    private var inviteEntryField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Invitation code")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            HStack(spacing: 8) {
-                TextField("felt_xxxxxxxx", text: $inviteCode)
-                    .textFieldStyle(.plain)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .focused($inviteFieldFocused)
-                    .padding(14)
-                    .background(.white.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(.white)
-                    .accessibilityLabel("Invitation code")
-                    .accessibilityHint("Enter the code from your invite message")
-                    .onSubmit(applyInviteCode)
-                Button {
-                    applyInviteCode()
-                } label: {
-                    if isValidatingCode {
-                        ProgressView().tint(.gold)
-                            .frame(width: 60, height: 28)
-                    } else {
-                        Text("Apply")
-                            .fontWeight(.semibold)
-                            .frame(width: 60)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.gold)
-                .controlSize(.large)
-                .disabled(inviteCode.trimmingCharacters(in: .whitespaces).isEmpty || isValidatingCode)
-                .accessibilityLabel("Apply invitation code")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var statusBanner: some View {
-        if appState.pendingInvite != nil {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.seal.fill")
-                    .foregroundStyle(.green)
-                Text("Invitation accepted. Sign in below to enter.")
-                    .font(.caption)
-                    .foregroundStyle(.green)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        } else if let error = appState.lastAuthError {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isStaticText)
-        } else {
-            // Empty state — no invite, no error. Show the
-            // "need an invite" hint as the cold-opener's next step.
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "envelope.badge")
-                    .foregroundStyle(.secondary)
-                Text("Don't have a code? Ask the admin — Felt Faction is by invitation only.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    // MARK: - Sign-in (gated)
+    // MARK: - Sign-in (always available)
 
     @ViewBuilder
     private var signInSection: some View {
         VStack(spacing: 12) {
-            // Sign in with Apple — the primary auth path. The
-            // button handles the Apple ID sheet + Touch ID auth.
-            // onCompletion gets the credential; we pass the
-            // identity token to AppState. Do NOT also call
-            // appState.signInWithApple() (would trigger a second
-            // Apple ID sheet via SignInManager).
+            // Sign in with Apple — the primary auth path.
+            // The button handles the Apple ID sheet + Touch ID
+            // authentication. The onCompletion callback gets the
+            // credential with the identity token; we pass it
+            // directly to Supabase. Do NOT also call
+            // appState.signInWithApple() (which would trigger a
+            // second Apple ID sheet via the SignInManager).
             SignInWithAppleButton(.signIn) { request in
                 request.requestedScopes = [.fullName, .email]
             } onCompletion: { result in
@@ -242,17 +153,25 @@ private struct WelcomeView: View {
             .signInWithAppleButtonStyle(.white)
             .frame(maxWidth: 500)
             .frame(height: 52)
-            .disabled(!canSignIn)
-            .opacity(canSignIn ? 1.0 : 0.45)
-            .accessibilityHint(canSignIn ? "Sign in with your Apple ID" : "Enter your invitation code above to enable sign in")
+            .disabled(appState.isSigningIn)
+            .accessibilityHint("Sign in with your Apple ID")
 
-            if !canSignIn && appState.pendingInvite == nil && !appState.isSigningIn {
-                Text("Sign in unlocks once your invitation code is accepted.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 4)
+            // Continue with Google
+            Button {
+                Task { /* TODO: Google sign-in flow */ }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "g.circle.fill")
+                    Text("Continue with Google")
+                        .fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(.black)
+                .background(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
+            .disabled(appState.isSigningIn)
+            .accessibilityHint("Sign in with your Google account")
         }
     }
 
@@ -267,18 +186,12 @@ private struct WelcomeView: View {
         }
     }
 
-    // MARK: - Actions
+    // MARK: - Helpers
 
-    private func applyInviteCode() {
-        let trimmed = inviteCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        inviteFieldFocused = false
-        Task {
-            isValidatingCode = true
-            await appState.validateInviteCode(trimmed)
-            isValidatingCode = false
-        }
-    }
+    /// The SiwA button's onCompletion just landed; show a
+    /// subtle loading state. The button's own ProgressView
+    /// is not used (the platform button doesn't accept a
+    /// custom label), so we just disable the buttons.
 }
 
 // MARK: - Helpers
