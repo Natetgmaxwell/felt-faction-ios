@@ -9,8 +9,12 @@ struct BuyInView: View {
     @State private var amount: Double = 500
     @Environment(\.dismiss) private var dismiss
 
-    init(member: Member, session: Session) {
-        _viewModel = State(initialValue: SessionViewModel(member: member, session: session))
+    init(member: Member, session: Session, appState: AppState) {
+        _viewModel = State(initialValue: SessionViewModel(
+            member: member,
+            session: session,
+            appState: appState
+        ))
     }
 
     var body: some View {

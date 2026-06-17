@@ -91,7 +91,7 @@ struct SessionMainView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .sheet(isPresented: $showingBuyIn) {
                 NavigationStack {
-                    BuyInView(member: member, session: session)
+                    BuyInView(member: member, session: session, appState: appState)
                 }
             }
             .sheet(isPresented: $showingCashout) {
