@@ -129,11 +129,34 @@ private struct WelcomeView: View {
     @ViewBuilder
     private var signInButtons: some View {
         VStack(spacing: 12) {
-            // Sign in with Apple — the primary auth path
+            // Sign in with Apple — the primary auth path.
+            // The button handles the Apple ID sheet + Touch ID
+            // authentication. The onCompletion callback gets the
+            // credential with the identity token; we pass it
+            // directly to Supabase. Do NOT also call
+            // appState.signInWithApple() (which would trigger a
+            // second Apple ID sheet via the SignInManager).
             SignInWithAppleButton(.signIn) { request in
                 request.requestedScopes = [.fullName, .email]
-            } onCompletion: { _ in
-                appState.signInWithApple()
+            } onCompletion: { result in
+                switch result {
+                case .success(let authorization):
+                    if let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                       let tokenData = credential.identityToken,
+                       let token = String(data: tokenData, encoding: .utf8) {
+                        let name = formatName(credential.fullName)
+                        let email = credential.email
+                        Task {
+                            await appState.completeSignInWithApple(
+                                idToken: token,
+                                displayName: name,
+                                email: email
+                            )
+                        }
+                    }
+                case .failure(let error):
+                    appState.lastAuthError = error.localizedDescription
+                }
             }
             .signInWithAppleButtonStyle(.white)
             .frame(maxWidth: 500)
@@ -157,4 +180,14 @@ private struct WelcomeView: View {
             .disabled(appState.isSigningIn)
         }
     }
+}
+
+// MARK: - Helpers
+
+/// Format the PersonNameComponents from Apple into a display name.
+/// Returns nil if both given and family names are missing.
+private func formatName(_ name: PersonNameComponents?) -> String? {
+    guard let name = name else { return nil }
+    let parts = [name.givenName, name.familyName].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: " ")
 }

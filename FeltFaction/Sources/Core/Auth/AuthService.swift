@@ -259,3 +259,88 @@ enum AuthError: Error, LocalizedError {
         }
     }
 }
+
+// MARK: - Member create-from-OAuth (no invite)
+
+extension AuthService {
+    /// Create or update the member row from just the OAuth
+    /// identity, without consuming an invite. Used for the
+    /// post-sign-in path when the user didn't enter a pre-sign-in
+    /// invite code. The post-sign-in `InvitationGateView` handles
+    /// the invite later.
+    ///
+    /// For a **returning** user (a member row already exists),
+    /// the existing values for `onboarding_complete` and the
+    /// `broadcast_*` flags are preserved — we only write the OAuth
+    /// fields. This prevents a re-sign-in from blowing away the
+    /// user's preferences.
+    func createMemberFromOAuth(_ oauthResult: OAuthResult) async throws -> Member {
+        let session = try await client.auth.session
+        let userId = session.user.id
+
+        // Fetch the existing member row (if any) so we don't blow
+        // away existing fields like `is_admin`, `net_worth`,
+        // `onboarding_complete`, or the `broadcast_*` flags on a
+        // returning user.
+        let existing = try await fetchMember(id: userId)
+
+        let displayName = oauthResult.displayName ?? existing?.name ?? ""
+        let upsertPayload = MemberUpsertFromOAuth(
+            id: userId.uuidString,
+            name: displayName,
+            oauthProvider: oauthResult.provider,
+            oauthSubject: oauthResult.subject,
+            email: oauthResult.email,
+            onboardingComplete: existing?.onboardingComplete ?? false,
+            broadcastBriefing: existing?.broadcastBriefing ?? true,
+            broadcastReminder: existing?.broadcastReminder ?? true,
+            broadcastRecap: existing?.broadcastRecap ?? true
+        )
+        try await client.from("members").upsert(upsertPayload).execute()
+
+        guard let member = try await fetchMember(id: userId) else {
+            throw AuthError.databaseError(underlying: NSError(
+                domain: "AuthService",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Member row missing after create-from-OAuth"]
+            ))
+        }
+        return member
+    }
+}
+
+// MARK: - Supabase payload structs (continued)
+
+/// Payload for upserting a `members` row from just the OAuth
+/// identity (no invite). Used when the user signs in without a
+/// pre-sign-in invite code. The post-sign-in `InvitationGateView`
+/// handles the invite later.
+///
+/// Differs from `MemberUpsert` (the pre-sign-in-invite path) by
+/// not writing the invite fields (`invite_key`, `joined_via_code`,
+/// `claimed_by_id`). Those are written later by the gate, not
+/// here. The `oauth_subject` and `oauth_provider` are still set —
+/// we need them for the identity claim.
+struct MemberUpsertFromOAuth: Encodable {
+    let id: String
+    let name: String
+    let oauthProvider: String
+    let oauthSubject: String
+    let email: String?
+    let onboardingComplete: Bool
+    let broadcastBriefing: Bool
+    let broadcastReminder: Bool
+    let broadcastRecap: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case oauthProvider = "oauth_provider"
+        case oauthSubject = "oauth_subject"
+        case email
+        case onboardingComplete = "onboarding_complete"
+        case broadcastBriefing = "broadcast_briefing"
+        case broadcastReminder = "broadcast_reminder"
+        case broadcastRecap = "broadcast_recap"
+    }
+}

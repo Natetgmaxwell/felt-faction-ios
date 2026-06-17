@@ -190,10 +190,66 @@ final class AppState {
 
     // MARK: - Sign-in flows
 
-    /// Start the Sign in with Apple flow.
-    func signInWithApple() {
+    /// Complete the Sign in with Apple flow. Called by the
+    /// `SignInWithAppleButton.onCompletion` callback in
+    /// `RootView.swift` with the identity token from the Apple ID
+    /// sheet.
+    ///
+    /// Two paths from here:
+    /// 1. **Pre-sign-in invite** — the user entered a code in
+    ///    `WelcomeView` before tapping Sign in with Apple. The
+    ///    `consumeInvitation` path creates the member row + marks
+    ///    the invite as used.
+    /// 2. **No pre-sign-in invite** — the user signed in without a
+    ///    code (new user). The `createMemberFromOAuth` path
+    ///    creates the member row from just the OAuth identity. The
+    ///    post-sign-in `InvitationGateView` (designed in
+    ///    `design/felt-faction-invitation-flow`) handles the
+    ///    invite later — it fires for any member whose
+    ///    `claimed_by_id` is null.
+    func completeSignInWithApple(idToken: String, displayName: String? = nil, email: String? = nil) async {
         isSigningIn = true
-        signInManager.startSignInWithApple()
+        defer { isSigningIn = false }
+        do {
+            // 1. Exchange the identity token with Supabase
+            try await authService.signInWithApple(idToken: idToken, nonce: "")
+
+            // 2. Build the OAuthResult for member creation
+            let oauthResult = OAuthResult(
+                provider: "apple",
+                subject: "",  // Apple doesn't surface the subject to the app
+                displayName: displayName,
+                email: email
+            )
+
+            // 3. Create or update the member row
+            if let invite = pendingInvite {
+                // User entered a pre-sign-in invite code — consume it
+                let member = try await authService.consumeInvitation(invite, oauthResult: oauthResult)
+                self.currentMember = member
+            } else {
+                // New user without a pre-sign-in invite — create
+                // the member row from OAuth alone. The post-sign-in
+                // gate handles the invite.
+                let member = try await authService.createMemberFromOAuth(oauthResult)
+                self.currentMember = member
+            }
+
+            // 4. Load the active season + session
+            await loadActiveSeason()
+            await loadActiveSession()
+
+            // 5. Transition to signed-in
+            if let member = self.currentMember {
+                self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
+                self.pendingInvite = nil
+                self.lastAuthError = nil
+                // 6. Register for push notifications now that we're signed in
+                await PushNotificationManager.shared.requestAuthorizationAndRegister()
+            }
+        } catch {
+            self.lastAuthError = error.localizedDescription
+        }
     }
 
     /// Complete the sign-in after OAuth credentials are received.
