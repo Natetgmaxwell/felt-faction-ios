@@ -215,11 +215,14 @@ final class AppState {
             try await authService.signInWithApple(idToken: idToken, nonce: "")
 
             // 2. Build the OAuthResult for member creation
+            //    (The struct's stored-property order is
+            //    provider, subject, email, displayName — Swift
+            //    requires that order in the memberwise initializer.)
             let oauthResult = OAuthResult(
                 provider: "apple",
                 subject: "",  // Apple doesn't surface the subject to the app
-                displayName: displayName,
-                email: email
+                email: email,
+                displayName: displayName
             )
 
             // 3. Create or update the member row
