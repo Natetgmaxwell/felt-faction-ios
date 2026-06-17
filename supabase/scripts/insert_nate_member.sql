@@ -5,7 +5,7 @@
 --
 -- **Why this file exists:** the user's local Supabase credentials
 -- (at `~/.supabase/`) are authorized for the Hydrolyze project
--- (`flidjtldfvrrntzwtnsq`), not Felt Faction (`kbcolzlyevzmlgtjthqq`).
+-- (`flidjtldfvrrntzwtnsq`), not Felt Faction (`kbcolzryevzmlgtjthqq`).
 -- The iOS xcconfig has the Felt Faction Supabase URL but a
 -- truncated anon key. So neither `supabase db query --linked` nor
 -- direct psql with local creds can reach Felt Faction. The user
@@ -17,7 +17,7 @@
 -- without errors.
 --
 -- **To run via Supabase dashboard:**
---   1. Go to https://supabase.com/dashboard/project/kbcolzlyevzmlgtjthqq
+--   1. Go to https://supabase.com/dashboard/project/kbcolzryevzmlgtjthqq
 --   2. SQL Editor → New query
 --   3. Paste this file's contents
 --   4. Run
@@ -26,7 +26,7 @@
 -- + DB password):
 --   PGPASSWORD='<db-password>' psql \
 --     -h <pooler-host> -p 6543 \
---     -U postgres.kbcolzlyevzmlgtjthqq \
+--     -U postgres.kbcolzryevzmlgtjthqq \
 --     -d postgres \
 --     -f supabase/scripts/insert_nate_member.sql
 
