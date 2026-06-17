@@ -246,24 +246,6 @@ private struct WelcomeView: View {
             .opacity(canSignIn ? 1.0 : 0.45)
             .accessibilityHint(canSignIn ? "Sign in with your Apple ID" : "Enter your invitation code above to enable sign in")
 
-            // Continue with Google
-            Button {
-                Task { /* TODO: Google sign-in flow */ }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "g.circle.fill")
-                    Text("Continue with Google")
-                        .fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(.black)
-                .background(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .disabled(!canSignIn)
-            .opacity(canSignIn ? 1.0 : 0.45)
-            .accessibilityHint(canSignIn ? "Sign in with your Google account" : "Enter your invitation code above to enable sign in")
-
             if !canSignIn && appState.pendingInvite == nil && !appState.isSigningIn {
                 Text("Sign in unlocks once your invitation code is accepted.")
                     .font(.caption2)

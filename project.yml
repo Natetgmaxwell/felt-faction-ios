@@ -10,9 +10,6 @@ packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
     from: "2.0.0"
-  GoogleSignIn:
-    url: https://github.com/google/GoogleSignIn-iOS
-    from: "7.0.0"
 
 targets:
   FeltFaction:
@@ -48,8 +45,6 @@ targets:
     dependencies:
       - package: Supabase
         product: Supabase
-      - package: GoogleSignIn
-        product: GoogleSignIn
   FeltFactionTests:
     type: bundle.unit-test
     platform: iOS
