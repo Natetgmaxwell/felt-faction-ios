@@ -21,11 +21,13 @@ struct BriefingView: View {
     @Environment(AppState.self) private var appState
 
     // 2026-06-18 v10: cap is now dynamic (read from
-    // appState.memberCap, editable in Settings). The
-    // Settings → Season settings section is the new
-    // admin surface for this knob. The hardcoded 12
-    // moved to appState.memberCap's default value.
-    private var maxAttendees: Int { appState.memberCap }
+    // the active season's member_cap column, which the
+    // user persisted via SQL migration on 2026-06-18).
+    // The Settings → Season settings section writes
+    // through appState.updateMemberCap(). The hardcoded
+    // 12 is the fallback when the column is null (for
+    // backward compatibility with pre-migration seasons).
+    private var maxAttendees: Int { appState.activeSeason?.resolvedMemberCap ?? 12 }
 
     private let supabase = AppSupabase.client
     private let adminService = AdminService()

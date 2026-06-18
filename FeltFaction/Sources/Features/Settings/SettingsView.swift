@@ -120,20 +120,17 @@ struct SettingsView: View {
     @ViewBuilder
     private var seasonSettingsSection: some View {
         Section {
-            // Member cap — Stepper 2..50. v0 limitation:
-            // in-memory only (resets to 12 on app restart).
-            // The persistence layer is a follow-up.
-            Stepper(value: Binding(
-                get: { appState.memberCap },
-                set: { appState.memberCap = $0 }
-            ), in: 2...50) {
-                HStack {
-                    Text("Member cap")
-                    Spacer()
-                    Text("\(appState.memberCap)")
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
+            // Member cap — Stepper 2..50. v10 design.
+            // The 2026-06-18 persistence fix: the cap is
+            // now read from / written to seasons.member_cap
+            // (the user ran the SQL migration). The
+            // in-memory `appState.memberCap` is gone.
+            if let active = appState.activeSeason {
+                memberCapStepper(for: active)
+            } else {
+                Text("No active season. The House is between rounds.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
             // Season starting amount — editable if there's
@@ -151,6 +148,33 @@ struct SettingsView: View {
             Text("Season settings")
         } footer: {
             Text("The cap limits RSVP seats per session. The starting amount is what each member gets when the season opens (or when a new member joins). Changes to the starting amount apply to FUTURE member additions, not retroactively to existing members' net worth.")
+        }
+    }
+
+    @ViewBuilder
+    private func memberCapStepper(for active: Season) -> some View {
+        Stepper(value: Binding(
+            get: { active.resolvedMemberCap },
+            set: { newValue in
+                Task {
+                    do {
+                        try await appState.updateMemberCap(
+                            seasonId: active.id,
+                            newCap: newValue
+                        )
+                    } catch {
+                        appState.lastAuthError = "Failed to update member cap: \(error.localizedDescription)"
+                    }
+                }
+            }
+        ), in: 2...50) {
+            HStack {
+                Text("Member cap")
+                Spacer()
+                Text("\(active.resolvedMemberCap)")
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

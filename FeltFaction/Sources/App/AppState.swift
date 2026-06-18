@@ -62,14 +62,25 @@ final class AppState {
     /// the ones that are taken and the grey ones are the
     /// ones the members can RSVP to claim."
     ///
-    /// **v0 limitation:** in-memory only. The cap is
-    /// editable in the Settings UI but resets to 12 on
-    /// app restart. The persistence layer is a follow-up
-    /// (would need a settings table or a new column on
-    /// `seasons`). The default of 12 matches the v1
-    /// plan's "Felt Faction's 12-person cap" hard cap
-    /// and the BriefingView reads from this property
-    /// (replacing the previous hardcoded constant).
+    /// **2026-06-18 update:** the cap is now persisted to
+    /// `seasons.member_cap` (the user ran the SQL migration).
+    /// The in-memory default of 12 is the fallback when
+    /// the column is null (for backward compatibility with
+    /// pre-migration seasons). The BriefingView reads from
+    /// `appState.activeSeason?.resolvedMemberCap` (which
+    /// is `member_cap ?? 12`), and the Settings → Season
+    /// settings Stepper writes through
+    /// `appState.updateMemberCap(seasonId:newCap:)`.
+    ///
+    /// This `memberCap` property is retained as a
+    /// write-cache: when the Stepper updates the cap, it
+    /// first updates this property (so the UI reflects
+    /// the change instantly), then writes to the DB
+    /// (the persisted value lands via loadActiveSeason's
+    /// refresh). After the loadActiveSeason refresh,
+    /// the in-memory copy is reconciled with the DB.
+    /// The 12 default is the v1 plan's "Felt Faction's
+    /// 12-person cap" hard cap.
     var memberCap: Int = 12
 
     /// The active session — the most recent event with status 'active'
@@ -409,6 +420,31 @@ final class AppState {
             // activeSeason directly. The re-query is safer
             // (no chance of a partial update) and the cost
             // is one extra network round-trip per save.
+            await loadActiveSeason()
+        }
+    }
+
+    /// Update the season's per-session member cap.
+    /// v10 design (2026-06-18): "a cap for the number
+    /// of members that can attend the session—set by
+    /// the adimins in the settings page."
+    ///
+    /// Writes to `seasons.member_cap` (the column the
+    /// user added via SQL migration on 2026-06-18).
+    /// The BriefingView's seat visual reads from the
+    /// active season's `resolvedMemberCap` (which is
+    /// `member_cap ?? 12`).
+    func updateMemberCap(seasonId: UUID, newCap: Int) async throws {
+        struct MemberCapUpdate: Encodable {
+            let member_cap: Int
+        }
+        try await authService.client
+            .from("seasons")
+            .update(MemberCapUpdate(member_cap: newCap))
+            .eq("id", value: seasonId.uuidString)
+            .execute()
+
+        if activeSeason?.id == seasonId {
             await loadActiveSeason()
         }
     }

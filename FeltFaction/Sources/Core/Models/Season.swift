@@ -15,6 +15,13 @@ struct Season: Codable, Identifiable, Equatable, Hashable {
     var status: Status
     var bankInterestRate: Double      // steep, "real casino" feel (e.g. 0.15)
     var noShowTax: Int                // 200 CC default (per existing House Rule #3)
+    // 2026-06-18 v10: per-session member cap, persisted
+    // (the user ran the SQL migration for this). Optional
+    // for backward compatibility with seasons that
+    // existed before the column was added — the iOS
+    // code falls back to 12 in that case. The Setting
+    // tab's Stepper writes through updateMemberCap().
+    let memberCap: Int?
     var createdAt: Date?
     var updatedAt: Date?
 
@@ -35,9 +42,15 @@ struct Season: Codable, Identifiable, Equatable, Hashable {
         case status
         case bankInterestRate = "bank_interest_rate"
         case noShowTax = "no_show_tax"
+        case memberCap = "member_cap"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
+
+    /// The resolved member cap (the persisted value if
+    /// present, otherwise the v1 plan's 12-person hard
+    /// cap). Used by the BriefingView's seat visual.
+    var resolvedMemberCap: Int { memberCap ?? 12 }
 
     // MARK: - Computed helpers
 
