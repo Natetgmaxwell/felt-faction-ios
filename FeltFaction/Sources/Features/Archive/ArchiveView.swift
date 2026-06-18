@@ -28,6 +28,10 @@ struct ArchiveView: View {
     @State private var sessions: [PastSession] = []
     @State private var isLoading = true
     @State private var loadError: String?
+    // 2026-06-18 v11: admin can create a new session
+    // from the archive page. The sheet is gated on
+    // the toolbar + button which is admin-only.
+    @State private var showingCreateSession = false
 
     var body: some View {
         NavigationStack {
@@ -36,6 +40,30 @@ struct ArchiveView: View {
                 .toolbarColorScheme(.dark, for: .navigationBar)
                 .toolbarBackground(.black, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
+                .toolbar {
+                    // Admin-only "+" button. Non-admins
+                    // never see this entry point. The
+                    // button opens the CreateSessionView
+                    // in a sheet; on dismiss the archive
+                    // auto-reloads (the new session isn't
+                    // immediately visible — only settled/
+                    // closed sessions are — but the load
+                    // is idempotent).
+                    if appState.currentMember?.isAdmin == true {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                showingCreateSession = true
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundStyle(.gold)
+                            }
+                        }
+                    }
+                }
+                .sheet(isPresented: $showingCreateSession) {
+                    CreateSessionView()
+                        .presentationDetents([.medium, .large])
+                }
         }
         .tint(.gold)
         .task {

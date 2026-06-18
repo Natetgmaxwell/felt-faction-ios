@@ -822,6 +822,58 @@ final class AppState {
 
     // MARK: - Archive (past sessions)
 
+    /// Create a new event (session) for the active
+    /// season. Called by `CreateSessionView` (admin
+    /// form, accessible from the Archive's toolbar +
+    /// button). v11 design (2026-06-18): "the admins
+    /// should be able to create new session from the
+    /// archive page, with date & time, location,
+    /// numbers of seats (event capacity) etc."
+    ///
+    /// Inserts a row into the `events` table with
+    /// `status: "planned"` (the session is scheduled
+    /// but not started). The new event is then visible
+    /// in the briefing (for the date) and the admin can
+    /// later "Start" it (v0.1 follow-up — a Start button
+    /// on the admin surface that updates status to
+    /// "active").
+    ///
+    /// The active season's id is used as the `season_id`
+    /// (linking the event to the season it belongs to).
+    /// If there's no active season, the `season_id` is
+    /// null — a v0.1 follow-up could enforce a season
+    /// for new events.
+    ///
+    /// Returns the newly-created Session on success.
+    /// Throws on Supabase errors (RLS denial, missing
+    /// column, etc).
+    func createEvent(date: Date, location: String?, capacity: Int) async throws -> Session {
+        struct EventCreate: Encodable {
+            let date: Date
+            let location: String?
+            let member_cap: Int?
+            let status: String
+            let season_id: UUID?
+        }
+
+        let create = EventCreate(
+            date: date,
+            location: location,
+            member_cap: capacity,
+            status: "planned",
+            season_id: activeSeason?.id
+        )
+
+        let created: Session = try await authService.client
+            .from("events")
+            .insert(create)
+            .select()
+            .single()
+            .execute()
+            .value
+        return created
+    }
+
     /// Load the most recent past sessions for the Archive
     /// tab. The v10 refactor moved the read-only history
     /// view from the old Session tab to a dedicated
