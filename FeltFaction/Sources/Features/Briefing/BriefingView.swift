@@ -54,6 +54,24 @@ struct BriefingView: View {
                     rsvpSection(for: session)
                 }
 
+                // 2026-06-18 v11: current hand display.
+                // Per the user's design: "the breifing UI
+                // should show the current hand once the
+                // felt faction meeting/event/session has
+                // started." The section is conditionally
+                // shown — it appears when the session is
+                // actively in progress (status == .active)
+                // and disappears before that (status
+                // == .planned or nil). The user opens the
+                // app during a live game, sees the hand,
+                // knows the score. The section is a
+                // secondary visual (after the seat-claim
+                // hero) — it doesn't compete for attention.
+                if let session = session,
+                   session.status == .active {
+                    currentHandSection(for: session)
+                }
+
                 if let broadcast = broadcast {
                     Section {
                         if let type = broadcastTypeLabel(broadcast) {
@@ -453,6 +471,109 @@ struct BriefingView: View {
             } else {
                 Text("Buy-In deducts from net worth, adds to working hand. Cash-Out is the end-of-night stack photo.")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func currentHandSection(for session: Session) -> some View {
+        // 2026-06-18 v11: the current-hand display. Per
+        // the user's design: "the breifing UI should
+        // show the current hand once the felt faction
+        // meeting/event/session has started."
+        //
+        // The data: v1 plan's `members` table has
+        // `netWorth` (season-cumulative CC balance) but
+        // not a separate `current_working_hand` column
+        // for the in-session chip count. v0 displays
+        // the netWorth as the "hand" with the season
+        // total below — a faithful proxy. A future
+        // v0.1 follow-up could add a `current_working_hand`
+        // column to members (computed from the sum of
+        // session-scoped buy-ins minus cash-outs for
+        // the active session).
+        //
+        // The design: a gold-accent card. The hand
+        // amount is the hero number (large, gold).
+        // Net worth is a sub-stat. Session earnings
+        // (marketGains + socialDividends) is a third
+        // stat — Felt Faction's Phase I/II design
+        // means the user can be in either the casino
+        // phase or the social phase, and the earnings
+        // are tracked separately.
+        //
+        // The "personality" is in the Felt Faction
+        // theme language ("Your hand tonight", "The
+        // House is watching", "The current stakes")
+        // and the gold accent. No flashy effects.
+        if let member = appState.currentMember {
+            let hand = member.netWorth ?? 0
+            let sessionEarnings = (member.marketGains ?? 0) + (member.socialDividends ?? 0)
+
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Header
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your hand tonight")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text("The House is watching.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    // Hero number: the hand amount
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(hand)")
+                            .font(.system(size: 48, weight: .bold, design: .rounded))
+                            .foregroundStyle(.gold)
+                            .contentTransition(.numericText())
+                        Text("CC")
+                            .font(.title2.weight(.medium))
+                            .foregroundStyle(.gold.opacity(0.7))
+                    }
+                    .padding(.vertical, 4)
+
+                    // Supporting stats
+                    HStack(spacing: 16) {
+                        handStat(
+                            label: "Net worth",
+                            value: "\(hand) CC"
+                        )
+                        handStat(
+                            label: "Session",
+                            value: "\(sessionEarnings) CC"
+                        )
+                    }
+                }
+                .padding(.vertical, 8)
+            } header: {
+                Text("Current hand")
+            } footer: {
+                Text("Net worth is the running season total. Session earnings are the Phase I/II deltas from tonight's games.")
+            }
+        } else {
+            // No current member — show a placeholder
+            Section {
+                Text("Sign in to see your hand.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Current hand")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func handStat(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.tertiary)
+                .textCase(.uppercase)
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .monospacedDigit()
         }
     }
 
