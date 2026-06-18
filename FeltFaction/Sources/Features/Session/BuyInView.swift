@@ -48,9 +48,24 @@ struct BuyInView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             // View-level RSVP gate. Runs once on appear.
-            if let memberId = viewModel.member?.id {
+            // 2026-06-18 build fix: viewModel.session is
+            // Session? (optional, per SessionViewModel's
+            // declaration at line 43 of SessionViewModel.swift).
+            // The prior call 'viewModel.session.id' was a
+            // type error — calling .id on an Optional binds
+            // to SwiftUI's View.id modifier (the error read
+            // 'Cannot convert value of type (ID) -> some
+            // View to expected argument type UUID' because
+            // the compiler tried to use the SwiftUI
+            // modifier on the optional). The fix: unwrap
+            // session before accessing .id. Combined into
+            // the existing 'if let' chain so the body
+            // doesn't run if either member.id or session
+            // is nil.
+            if let memberId = viewModel.member?.id,
+               let session = viewModel.session {
                 isRSVPd = await appState.isRSVPd(
-                    eventId: viewModel.session.id,
+                    eventId: session.id,
                     memberId: memberId
                 )
             }
