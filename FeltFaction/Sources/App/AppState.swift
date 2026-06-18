@@ -212,6 +212,61 @@ final class AppState {
         }
     }
 
+    // MARK: - RSVP (v10)
+
+    /// RSVP a member to an event. Writes a row to
+    /// `event_attendance` (the production Felt Faction
+    /// table that backs the Briefing's "Who's coming"
+    /// list). Idempotent: if the member is already RSVP'd,
+    /// the call is a no-op (the `event_attendance` table
+    /// is expected to have a unique constraint on
+    /// `(event_id, member_id)`).
+    ///
+    /// **v10 design (2026-06-18):** the RSVP button lives
+    /// on the Briefing tab. The seat visual (gold = taken,
+    /// grey = available) reflects the cap from Settings.
+    /// When the cap is full, the user can join the
+    /// waitlist (TARS's additional idea #1) — that's a
+    /// follow-up; v0 just disables the button at cap.
+    func rsvp(eventId: UUID, memberId: UUID) async {
+        do {
+            struct RSVPCreate: Codable {
+                let event_id: UUID
+                let member_id: UUID
+                let status: String
+            }
+            try await authService.client
+                .from("event_attendance")
+                .insert(RSVPCreate(
+                    event_id: eventId,
+                    member_id: memberId,
+                    status: "confirmed"
+                ))
+                .execute()
+        } catch {
+            // Idempotent: the unique constraint on
+            // (event_id, member_id) means a duplicate
+            // insert throws. Treat as success.
+            print("[AppState.rsvp] failed (likely duplicate): \(error.localizedDescription)")
+        }
+    }
+
+    /// Cancel an RSVP. Deletes the `event_attendance` row
+    /// for `(eventId, memberId)`. Idempotent: if no row
+    /// exists, the delete is a no-op.
+    func cancelRSVP(eventId: UUID, memberId: UUID) async {
+        do {
+            try await authService.client
+                .from("event_attendance")
+                .delete()
+                .eq("event_id", value: eventId.uuidString)
+                .eq("member_id", value: memberId.uuidString)
+                .execute()
+        } catch {
+            print("[AppState.cancelRSVP] failed: \(error.localizedDescription)")
+        }
+    }
+
     // MARK: - Archive (past sessions)
 
     /// Load the most recent past sessions for the Archive

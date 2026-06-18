@@ -16,6 +16,14 @@ struct BriefingView: View {
     @State private var attendance: [EventAttendance] = []
     @State private var members: [UUID: Member] = [:]
     @State private var isLoading = false
+    @Environment(AppState.self) private var appState
+
+    // 2026-06-18 v0: hardcoded member cap. The Settings →
+    // Admin field for the per-session cap lands in commit 7
+    // of the v10 batch (the "settings: season starting
+    // amount + member cap" item). For now, 12 matches the
+    // v1 plan's "Felt Faction's 12-person cap" hard cap.
+    private let maxAttendees = 12
 
     private let supabase = AppSupabase.client
     private let adminService = AdminService()
@@ -62,6 +70,7 @@ struct BriefingView: View {
 
                 if let session = session {
                     attendeesSection(for: session)
+                    rsvpSection(for: session)
                 }
             }
             .listStyle(.insetGrouped)
@@ -74,6 +83,72 @@ struct BriefingView: View {
             .task { await load() }
         }
         .tint(.gold)
+    }
+
+    @ViewBuilder
+    private func rsvpSection(for session: Session) -> some View {
+        let confirmedCount = attendance.filter { $0.status == .confirmed || $0.status == .checkedIn }.count
+        let isFull = confirmedCount >= maxAttendees
+        let currentMemberRSVP = attendance.first { record in
+            guard record.eventId == session.id,
+                  record.memberId == appState.currentMember?.id else { return false }
+            return record.status == .confirmed || record.status == .checkedIn
+        }
+        Section {
+            // Seat visual: gold for taken, grey for available.
+            // 12 seats total (the v0 hardcoded cap). The order
+            // is left-to-right; the first N seats are gold
+            // (N = confirmed count), the rest are grey.
+            HStack(spacing: 6) {
+                ForEach(0..<maxAttendees, id: \.self) { index in
+                    Image(systemName: "chair.fill")
+                        .font(.title3)
+                        .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
+                }
+            }
+            .padding(.vertical, 4)
+            .accessibilityLabel("\(confirmedCount) of \(maxAttendees) seats taken")
+
+            // RSVP button — primary CTA for the current member.
+            if let currentMember = appState.currentMember {
+                if currentMemberRSVP != nil {
+                    // Already RSVP'd → show Cancel button
+                    Button(role: .destructive) {
+                        Task {
+                            await appState.cancelRSVP(
+                                eventId: session.id,
+                                memberId: currentMember.id
+                            )
+                            await load()
+                        }
+                    } label: {
+                        Label("Cancel RSVP", systemImage: "xmark.circle.fill")
+                    }
+                } else if isFull {
+                    // Cap reached → "Session full" disabled state
+                    Label("Session full", systemImage: "lock.fill")
+                        .foregroundStyle(.secondary)
+                } else {
+                    // Not RSVP'd and seats available → primary CTA
+                    Button {
+                        Task {
+                            await appState.rsvp(
+                                eventId: session.id,
+                                memberId: currentMember.id
+                            )
+                            await load()
+                        }
+                    } label: {
+                        Label("RSVP", systemImage: "checkmark.circle.fill")
+                    }
+                    .tint(.gold)
+                }
+            }
+        } header: {
+            Text("Claim your seat")
+        } footer: {
+            Text("The table is capped at \(maxAttendees). Gold seats are taken; grey seats are open.")
+        }
     }
 
     @ViewBuilder
@@ -101,7 +176,7 @@ struct BriefingView: View {
         } header: {
             Text("Who's coming")
         } footer: {
-            Text("Tap RSVP in the Session tab to claim your seat.")
+            Text("Tap RSVP above to claim your seat. Cancellable until the House opens the doors.")
         }
     }
 
