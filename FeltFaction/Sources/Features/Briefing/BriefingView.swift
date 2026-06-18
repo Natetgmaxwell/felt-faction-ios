@@ -87,16 +87,16 @@ struct BriefingView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .task { await load() }
             .sheet(isPresented: $showingBuyIn) {
-                if let member = appState.currentMember {
+                if let member = appState.currentMember, let activeSession = session {
                     NavigationStack {
-                        BuyInView(member: member, session: session, appState: appState)
+                        BuyInView(member: member, session: activeSession, appState: appState)
                     }
                 }
             }
             .sheet(isPresented: $showingCashout) {
-                if let member = appState.currentMember {
+                if let member = appState.currentMember, let activeSession = session {
                     NavigationStack {
-                        CashoutView(member: member, session: session)
+                        CashoutView(member: member, session: activeSession)
                     }
                 }
             }
@@ -111,7 +111,7 @@ struct BriefingView: View {
         }.count
         let waitlistCount = attendance.filter { $0.status == .waitlist }.count
         let isFull = confirmedCount >= maxAttendees
-        let currentMemberStatus: EventAttendance.AttendanceStatus? = {
+        let currentMemberStatus: EventAttendance.Status? = {
             guard let memberId = appState.currentMember?.id else { return nil }
             return attendance.first { record in
                 record.eventId == session.id &&
