@@ -833,6 +833,76 @@ final class AppState {
 
     // MARK: - Archive (past sessions)
 
+    /// Load the current working hand for the active
+    /// event. Per the user's v11 design (2026-06-18):
+    /// "the working hand of the player (how much
+    /// they've cashed out and the chips they are
+    /// actually playing with on the table)."
+    ///
+    /// The working hand is computed from the
+    /// `transactions` table for the given
+    /// (eventId, memberId) pair:
+    ///   - buyInTotal = sum of |amount| for category
+    ///     in ('buy_in', 'rebuy')
+    ///   - cashOutTotal = sum of |amount| for category
+    ///     = 'settlement'
+    ///   - workingHand = buyInTotal - cashOutTotal
+    ///     (the chips currently on the table)
+    ///
+    /// The v0 `currentHandSection` in BriefingView
+    /// used `member.netWorth` as a proxy for the
+    /// working hand (netWorth is season-cumulative,
+    /// not session-scoped). This new method gives
+    /// the actual working hand for the active
+    /// session.
+    ///
+    /// v0 returns \`CurrentHand(workingHand: 0,
+    /// buyInTotal: 0, cashOutTotal: 0)\` on error
+    /// (graceful degradation). A v0.1 follow-up
+    /// could surface the error to the user.
+    func loadCurrentHand(eventId: UUID, memberId: UUID) async -> CurrentHand {
+        do {
+            struct TxnLite: Codable {
+                let amount: Int
+                let category: String
+            }
+            let txns: [TxnLite] = try await authService.client
+                .from("transactions")
+                .select("amount, category")
+                .eq("event_id", value: eventId.uuidString)
+                .eq("member_id", value: memberId.uuidString)
+                .execute()
+                .value
+
+            let buyInTotal = txns.filter {
+                $0.category == "buy_in" || $0.category == "rebuy"
+            }.reduce(0) { $0 + abs($1.amount) }
+
+            let cashOutTotal = txns.filter {
+                $0.category == "settlement"
+            }.reduce(0) { $0 + abs($1.amount) }
+
+            // The working hand is the chips currently
+            // on the table. If the member cashed out
+            // more than they bought in (rare but
+            // possible with rebuys + a single
+            // settlement), the value is negative
+            // (they're 'down'); clamp to 0 to avoid
+            // showing a negative number on the
+            // briefing.
+            let workingHand = max(0, buyInTotal - cashOutTotal)
+
+            return CurrentHand(
+                workingHand: workingHand,
+                buyInTotal: buyInTotal,
+                cashOutTotal: cashOutTotal
+            )
+        } catch {
+            print("[AppState.loadCurrentHand] failed: \(error.localizedDescription)")
+            return CurrentHand(workingHand: 0, buyInTotal: 0, cashOutTotal: 0)
+        }
+    }
+
     /// Create a new event (session) for the active
     /// season. Called by `CreateSessionView` (admin
     /// form, accessible from the Archive's toolbar +

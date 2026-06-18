@@ -18,6 +18,7 @@ struct BriefingView: View {
     @State private var isLoading = false
     @State private var showingBuyIn = false
     @State private var showingCashout = false
+    @State private var currentHand: CurrentHand = .init(workingHand: 0, buyInTotal: 0, cashOutTotal: 0)
     @Environment(AppState.self) private var appState
 
     // 2026-06-18 v10: cap is now dynamic (read from
@@ -58,17 +59,19 @@ struct BriefingView: View {
                 // Per the user's design: "the breifing UI
                 // should show the current hand once the
                 // felt faction meeting/event/session has
-                // started." The section is conditionally
-                // shown — it appears when the session is
-                // actively in progress (status == .active)
-                // and disappears before that (status
-                // == .planned or nil). The user opens the
-                // app during a live game, sees the hand,
-                // knows the score. The section is a
-                // secondary visual (after the seat-claim
-                // hero) — it doesn't compete for attention.
+                // started." Now date-driven (v11): the
+                // session is "active" when its scheduled
+                // date/time has elapsed, not when a
+                // server-set status flag flips. Per the
+                // user: "the session should start
+                // automatically once the start time has
+                // elapsed." The `isActiveSession`
+                // computed property on Session
+                // (date <= Date() AND status != .completed)
+                // drives the gate; the iOS app doesn't
+                // wait for a server push.
                 if let session = session,
-                   session.status == .active {
+                   session.isActiveSession {
                     currentHandSection(for: session)
                 }
 
@@ -443,7 +446,7 @@ struct BriefingView: View {
             record.memberId == appState.currentMember?.id &&
             (record.status == .confirmed || record.status == .checkedIn)
         }
-        let isSessionStarted = session.status == .active
+        let isSessionStarted = session.isActiveSession
         let isAdmin = appState.currentMember?.isAdminMember == true
         let canCashOut = isSessionStarted || isAdmin
 
@@ -476,38 +479,44 @@ struct BriefingView: View {
 
     @ViewBuilder
     private func currentHandSection(for session: Session) -> some View {
-        // 2026-06-18 v11: the current-hand display. Per
-        // the user's design: "the breifing UI should
-        // show the current hand once the felt faction
-        // meeting/event/session has started."
+        // 2026-06-18 v11 (second pass): the current-hand
+        // display is now driven by the real working hand
+        // (session-scoped), not the v0 netWorth proxy.
+        // Per the user's design: "the working hand of
+        // the player (how much they've cashed out and
+        // the chips they are actually playing with on
+        // the table)."
         //
-        // The data: v1 plan's `members` table has
-        // `netWorth` (season-cumulative CC balance) but
-        // not a separate `current_working_hand` column
-        // for the in-session chip count. v0 displays
-        // the netWorth as the "hand" with the season
-        // total below — a faithful proxy. A future
-        // v0.1 follow-up could add a `current_working_hand`
-        // column to members (computed from the sum of
-        // session-scoped buy-ins minus cash-outs for
-        // the active session).
+        // The data: AppState.loadCurrentHand(eventId:
+        // memberId:) queries the `transactions` table
+        // and returns a `CurrentHand` with:
+        //   - workingHand: the chips currently on the
+        //     table (buyInTotal - cashOutTotal)
+        //   - buyInTotal: the total buy-ins for this
+        //     session
+        //   - cashOutTotal: the total cash-outs for
+        //     this session
         //
-        // The design: a gold-accent card. The hand
-        // amount is the hero number (large, gold).
-        // Net worth is a sub-stat. Session earnings
-        // (marketGains + socialDividends) is a third
-        // stat — Felt Faction's Phase I/II design
-        // means the user can be in either the casino
-        // phase or the social phase, and the earnings
-        // are tracked separately.
+        // The BriefingView stores this in @State and
+        // loads it on view appear (and on pull-to-
+        // refresh). The auto-start (date <= Date()) is
+        // the gate for showing this section; once the
+        // session's date has elapsed, the section
+        // appears with the real-time working hand.
         //
-        // The "personality" is in the Felt Faction
-        // theme language ("Your hand tonight", "The
-        // House is watching", "The current stakes")
-        // and the gold accent. No flashy effects.
-        if let member = appState.currentMember {
-            let hand = member.netWorth ?? 0
-            let sessionEarnings = (member.marketGains ?? 0) + (member.socialDividends ?? 0)
+        // The design: a gold-accent card. The
+        // workingHand is the hero number (large, gold,
+        // with .contentTransition(.numericText()) for
+        // animated digit changes when the value
+        // updates). The buyInTotal + cashOutTotal are
+        // sub-stats. The "personality" is in the Felt
+        // Faction theme language ("Your hand tonight",
+        // "The House is watching", "Buy-in", "Cashed
+        // out").
+        if appState.currentMember != nil {
+            let hand = currentHand.workingHand
+            let buyIn = currentHand.buyInTotal
+            let cashOut = currentHand.cashOutTotal
 
             Section {
                 VStack(alignment: .leading, spacing: 12) {
@@ -521,7 +530,7 @@ struct BriefingView: View {
                             .foregroundStyle(.tertiary)
                     }
 
-                    // Hero number: the hand amount
+                    // Hero number: the working hand
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(hand)")
                             .font(.system(size: 48, weight: .bold, design: .rounded))
@@ -533,15 +542,15 @@ struct BriefingView: View {
                     }
                     .padding(.vertical, 4)
 
-                    // Supporting stats
+                    // Supporting stats: buy-in + cashed out
                     HStack(spacing: 16) {
                         handStat(
-                            label: "Net worth",
-                            value: "\(hand) CC"
+                            label: "Buy-in",
+                            value: "\(buyIn) CC"
                         )
                         handStat(
-                            label: "Session",
-                            value: "\(sessionEarnings) CC"
+                            label: "Cashed out",
+                            value: "\(cashOut) CC"
                         )
                     }
                 }
@@ -549,7 +558,7 @@ struct BriefingView: View {
             } header: {
                 Text("Current hand")
             } footer: {
-                Text("Net worth is the running season total. Session earnings are the Phase I/II deltas from tonight's games.")
+                Text("Working hand = buy-ins minus cash-outs for this session. Updates as the table plays out.")
             }
         } else {
             // No current member — show a placeholder
@@ -655,6 +664,24 @@ struct BriefingView: View {
                         notes: nil,
                         createdAt: nil,
                         updatedAt: nil
+                    )
+                }
+
+                // 2026-06-18 v11: load the current hand
+                // (working hand + buy-in + cash-out)
+                // for the active session. The data
+                // comes from the `transactions` table
+                // — AppState.loadCurrentHand queries
+                // buy-in, rebuy, and settlement rows
+                // for this (event, member) pair. Only
+                // loaded when the session is auto-
+                // started (isActiveSession); pre-
+                // session loads would just return 0s.
+                if session.isActiveSession,
+                   let memberId = appState.currentMember?.id {
+                    currentHand = await appState.loadCurrentHand(
+                        eventId: session.id,
+                        memberId: memberId
                     )
                 }
             }
