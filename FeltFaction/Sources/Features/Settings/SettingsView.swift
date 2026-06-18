@@ -120,54 +120,83 @@ struct SettingsView: View {
     @ViewBuilder
     private var seasonSettingsSection: some View {
         Section {
-            // Member cap — Stepper 2..50. v10 design.
-            // The 2026-06-18 persistence fix: the cap is
-            // now read from / written to seasons.member_cap
-            // (the user ran the SQL migration). The
-            // in-memory `appState.memberCap` is gone.
-            if let active = appState.activeSeason {
-                memberCapStepper(for: active)
-            } else {
-                Text("No active season. The House is between rounds.")
+            // 2026-06-18 v11: consolidate the 3 "no active
+            // season" messages into ONE. The user said
+            // "it says 'no active season' three times;
+            // you should probably just say this once."
+            // The single banner at the top of the
+            // section makes the empty-state UX cleaner
+            // (no triple-repetition). When the active
+            // season is set, the banner is hidden and
+            // the per-field controls (cap, starting
+            // amount, length) appear.
+            if appState.activeSeason == nil {
+                Text("No active season. The House is between rounds. Set one below to manage the league.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            } else {
+                if let active = appState.activeSeason {
+                    memberCapStepper(for: active)
+                    seasonStartingAmountRow(for: active)
+                    seasonLengthPicker(for: active)
+                }
             }
 
-            // Season starting amount — editable if there's
-            // an active season. The save happens on a small
-            // Done button (not on commit, to avoid a write
-            // per keystroke).
-            if let active = appState.activeSeason {
-                seasonStartingAmountRow(for: active)
-            } else {
-                Text("No active season. The House is between rounds.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            // 2026-06-18 v11: season length picker.
-            // User's design: "length (quartly, biannually,
-            // annually) of season." The Picker uses
-            // 3 standard presets — Quarterly (90 days),
-            // Biannually (180), Annually (365) — bound
-            // to `seasons.length_days`. The save fires
-            // per-selection (each picker change = one
-            // UPDATE). For v0 there's no custom-value
-            // path; a Stepper could be added if the
-            // user wants finer-grained control (e.g.,
-            // "97 days for a custom season").
-            if let active = appState.activeSeason {
-                seasonLengthPicker(for: active)
-            } else {
-                Text("No active season. The House is between rounds.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            // 2026-06-18 v11: admin can set the active
+            // season from the settings page. Per the
+            // user's design: "admin users should have
+            // the ability to set the season in the
+            // settings page as well." The Picker lists
+            // all available seasons; selecting one
+            // marks it as 'active' in the `seasons` table
+            // and updates AppState.activeSeason. This
+            // is the canonical way for an admin to
+            // start a new season (or close an old one).
+            setActiveSeasonPicker()
         } header: {
             Text("Season settings")
         } footer: {
             Text("The cap limits RSVP seats per session. The starting amount is what each member gets when the season opens (or when a new member joins). Changes to the starting amount apply to FUTURE member additions, not retroactively to existing members' net worth.")
         }
+    }
+
+    @ViewBuilder
+    private func setActiveSeasonPicker() -> some View {
+        // 2026-06-18 v11: the "set active season"
+        // picker. Lists all available seasons
+        // (from AppState.allSeasons) and lets the
+        // admin mark one as the current active
+        // season. The save fires per-selection
+        // (each picker change = one UPDATE on the
+        // chosen season's `status` field). The
+        // previously active season is NOT auto-
+        // demoted; that's a v0.1 follow-up (the
+        // admin might want to leave multiple
+        // seasons as 'active' for a transition
+        // period).
+        Picker(
+            "Set active season",
+            selection: Binding(
+                get: { appState.activeSeason?.id },
+                set: { newValue in
+                    guard let newValue = newValue else { return }
+                    Task {
+                        do {
+                            try await appState.setActiveSeason(seasonId: newValue)
+                        } catch {
+                            appState.lastAuthError = "Failed to set active season: \(error.localizedDescription)"
+                        }
+                    }
+                }
+            )
+        ) {
+            Text("None").tag(UUID?.none)
+            ForEach(appState.allSeasons) { season in
+                Text(season.name ?? "Season \(season.number)")
+                    .tag(UUID?.some(season.id))
+            }
+        }
+        .pickerStyle(.menu)
     }
 
     @ViewBuilder

@@ -56,6 +56,13 @@ final class AppState {
     /// The active season (populated from Supabase on sign-in).
     var activeSeason: Season?
 
+    /// 2026-06-18 v11: all available seasons (for the
+    /// admin's "set active season" picker in Settings).
+    /// Populated by `loadAllSeasons()` on sign-in and on
+    /// `setActiveSeason()`. Includes both active and
+    /// pending seasons; the picker shows all of them.
+    var allSeasons: [Season] = []
+
     /// The per-session member cap. v10 design (2026-06-18):
     /// "set by the adimins in the settings page" + "have
     /// a visual of seats where the gold ones represent
@@ -129,6 +136,10 @@ final class AppState {
                     self.authState = .signedIn(role)
                 }
                 await loadActiveSeason()
+                // 2026-06-18 v11: also load all
+                // available seasons for the "set
+                // active season" picker in Settings.
+                await loadAllSeasons()
                 await loadActiveSession()
             } else {
                 self.authState = .signedOut
@@ -872,6 +883,54 @@ final class AppState {
             .execute()
             .value
         return created
+    }
+
+    /// Set the active season. Called by the Settings
+    /// → Season settings → "Set active season" picker
+    /// (admin-only via the admin section). v11 design
+    /// (2026-06-18): "admin users should have the
+    /// ability to set the season in the settings
+    /// page as well."
+    ///
+    /// Updates the chosen season's `status` to
+    /// 'active' in the `seasons` table, then reloads
+    /// `activeSeason` and `allSeasons` to reflect
+    /// the new state. The previously active season
+    /// is NOT auto-demoted (a v0.1 follow-up could
+    /// add a cascade: demote the previous active
+    /// season to 'closed' on the same write).
+    ///
+    /// Throws on Supabase errors (RLS, missing
+    /// column, etc).
+    func setActiveSeason(seasonId: UUID) async throws {
+        struct SeasonStatusUpdate: Encodable {
+            let status: String
+        }
+        try await authService.client
+            .from("seasons")
+            .update(SeasonStatusUpdate(status: "active"))
+            .eq("id", value: seasonId.uuidString)
+            .execute()
+
+        // Reload activeSeason and allSeasons to reflect
+        // the new state. Two reloads is the simplest
+        // path; a v0.1 follow-up could batch into a
+        // single query.
+        await loadActiveSeason()
+        await loadAllSeasons()
+    }
+
+    /// Load all available seasons (for the "set active
+    /// season" picker). Called on sign-in and after
+    /// `setActiveSeason()`.
+    func loadAllSeasons() async {
+        do {
+            let adminService = AdminService(client: authService.client)
+            let seasons = try await adminService.listSeasons()
+            self.allSeasons = seasons
+        } catch {
+            print("[AppState.loadAllSeasons] failed: \(error.localizedDescription)")
+        }
     }
 
     /// Load the most recent past sessions for the Archive

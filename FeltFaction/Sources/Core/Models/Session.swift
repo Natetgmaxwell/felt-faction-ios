@@ -33,6 +33,43 @@ struct Session: Codable, Identifiable, Equatable, Hashable {
         case phase2Social = "phase_2_social"     // CAH, Muffin Time
     }
 
+    // MARK: - Computed helpers (v11, 2026-06-18)
+
+    /// 2026-06-18 v11: the session's scheduled start
+    /// time has elapsed. Computed from the session's
+    /// `date` field, not from a server-set `status`
+    /// field. Per the user's design: "the session
+    /// should start automatically once the start
+    /// time has elapsed. The start time will be set
+    /// when we create the session, and once that
+    /// passes, the session should start and the
+    /// briefing page should change."
+    ///
+    /// The `status` field (planned/active/settling/
+    /// completed) is reserved for archive purposes
+    /// (completed sessions). The "is the session
+    /// live RIGHT NOW?" question is date-driven, not
+    /// status-driven — the server doesn't have to flip
+    /// a flag for the iOS app to know the session
+    /// has started. The auto-start is purely
+    /// client-side from the `date`.
+    ///
+    /// The check is inclusive of the start time
+    /// (`<= Date()`) so a session starting "now" is
+    /// considered started.
+    var isStarted: Bool { date <= Date() }
+
+    /// 2026-06-18 v11: the session is live and the user
+    /// should see the active-session briefing (working
+    /// hand, buy-in, cash-out). Combines `isStarted`
+    /// with the absence of an explicit completion —
+    /// sessions that have ended (status == .completed)
+    /// should hide the active-session UI even if their
+    /// date is in the past.
+    var isActiveSession: Bool {
+        isStarted && status != .completed
+    }
+
     enum CodingKeys: String, CodingKey {
         case id
         case date
