@@ -140,20 +140,28 @@ struct WithdrawalLedgerView: View {
     private func reload() async {
         isLoading = true
         defer { isLoading = false }
-        do {
-            // The active session comes from AppState;
-            // if there's no active session, the
-            // ledger is empty. A v0.1 follow-up
-            // could let the admin pick a past
-            // session from the archive.
-            guard let eventId = appState.activeSession?.id else {
-                entries = []
-                return
-            }
-            entries = await appState.loadWithdrawalLedger(eventId: eventId)
-        } catch {
-            print("[WithdrawalLedgerView] failed: \(error.localizedDescription)")
+        // 2026-06-18 v12 build fix: the prior
+        // version had a `do/catch` block, but
+        // `AppState.loadWithdrawalLedger` is
+        // NOT marked `throws` — it returns
+        // `[WithdrawalLedgerEntry]` and
+        // handles Supabase errors internally
+        // (returns `[]` on failure with a
+        // print statement). The `catch` block
+        // was unreachable, hence the compiler
+        // error: "'catch' block is unreachable
+        // because no errors are thrown in 'do'
+        // block". Fix: call the function
+        // directly, no do/catch. Errors are
+        // surfaced via the empty-state UI
+        // (the view shows "No withdrawals yet"
+        // when the array is empty — same
+        // graceful degradation as before).
+        guard let eventId = appState.activeSession?.id else {
+            entries = []
+            return
         }
+        entries = await appState.loadWithdrawalLedger(eventId: eventId)
     }
 }
 
