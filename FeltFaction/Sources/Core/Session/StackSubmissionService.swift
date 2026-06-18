@@ -46,13 +46,16 @@ struct StackSubmissionService {
         // 2026-06-18 fix: supabase-swift v2 renamed
         // `upload(path:file:options:)` to
         // `upload(_:data:options:)` (the trailing
-        // closure form). The parameter shape is the
-        // same; just the labels changed.
+        // closure form). The first param is unlabeled
+        // (`_ path`), the second is `data:` (not
+        // `file:`), the third is `options:`. The
+        // call shape: `.upload(path, data: imageData,
+        // options: ...)`. The fix is the `data:` label.
         try await client.storage
             .from(bucketName)
             .upload(
                 path,
-                imageData,
+                data: imageData,
                 options: .init(contentType: "image/jpeg")
             )
 
