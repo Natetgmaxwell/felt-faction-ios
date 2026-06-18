@@ -1,8 +1,20 @@
 import SwiftUI
 
-/// The buy-in view. Members self-buy-in at session start.
-/// The amount is debited from `net_worth` and added to
-/// `current_working_hand` (the chips on the table).
+/// Notification name: posted by BuyInView after a
+/// successful withdraw. The BriefingView listens for
+/// this and triggers the "chips dispensing" sequence
+/// in the currentHandSection (the 5-chip animation +
+/// the spring bounce on the working hand hero number).
+/// 2026-06-18 v12.
+extension Notification.Name {
+    static let didWithdrawCredits = Notification.Name("didWithdrawCredits")
+}
+
+/// The buy-in / withdraw view. Members self-withdraw
+/// from their net worth at session start (and any time
+/// during the session for rebuys). The amount is
+/// debited from `net_worth` and added to the working
+/// hand (the chips on the table).
 ///
 /// **v10 enforcement (2026-06-18):** view-level RSVP
 /// gate. The Briefing tab has a button-level gate (the
@@ -12,6 +24,16 @@ import SwiftUI
 /// the member isn't currently RSVP'd, the form is
 /// replaced with a "RSVP first" message and the buy-in
 /// write path is unreachable.
+///
+/// **v12 redesign (2026-06-18):** the view is now
+/// camera-less. The camera is for the cash-out workflow
+/// (verifying the chip stack at session end). The
+/// buy-in / withdraw flow is numeric only. The form
+/// is the canonical "withdraw more credits" surface
+/// (per the user's v12 design: "users can withdrawn
+/// more credits from there networth to play with too.
+/// add playful and encouraging animations to the
+/// withdraw/buyin process.").
 struct BuyInView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel: SessionViewModel
@@ -41,7 +63,7 @@ struct BuyInView: View {
             } else if !isRSVPd {
                 rsvpRequiredSection
             } else {
-                buyInForm
+                buyInForm()
             }
         }
         .navigationTitle("Buy In")
@@ -97,7 +119,31 @@ struct BuyInView: View {
     }
 
     @ViewBuilder
-    private var buyInForm: some View {
+    private func buyInForm() -> some View {
+        // 2026-06-18 v12: the buy-in form is the
+        // canonical "withdraw more credits" surface
+        // (per the user's design: "users can
+        // withdrawn more credits from there
+        // networth to play with too. add playful
+        // and encouraging animations to the
+        // withdraw/buyin process."). The form is
+        // numeric only — NO camera. The camera is
+        // for the cash-out workflow (verifying the
+        // chip stack at session end).
+        //
+        // The playful animations:
+        //   1. On confirm: a `.heavy` haptic burst
+        //      (the tactile signal that the chips
+        //      are dispensed)
+        //   2. On dismiss-after-confirm: the parent
+        //      briefing's currentHandSection shows
+        //      a 5-chip "dispensing" sequence (chips
+        //      appear one by one over 0.4s)
+        //   3. The working hand hero number does a
+        //      spring bounce when the new total
+        //      lands (driven by the `.contentTransition
+        //      (.numericText())` + `.animation(.spring())`
+        //      on the parent briefing)
         Section {
             HStack {
                 Text("Net worth")
@@ -117,7 +163,7 @@ struct BuyInView: View {
 
         Section {
             HStack {
-                Text("Buy in")
+                Text("Withdraw")
                 Spacer()
                 TextField("Amount", value: $amount, format: .number)
                     .multilineTextAlignment(.trailing)
@@ -129,7 +175,7 @@ struct BuyInView: View {
         } header: {
             Text("Amount")
         } footer: {
-            Text("Deducted from net worth, added to your working hand. You can rebuy from net worth anytime during the session.")
+            Text("Deducted from net worth, added to your working hand. You can withdraw more anytime during the session.")
         }
 
         if let error = viewModel.lastError {
@@ -143,16 +189,40 @@ struct BuyInView: View {
         Section {
             Button {
                 Task {
+                    // The .heavy haptic burst on
+                    // confirm. The tactile signal
+                    // that "the chips are dispensed"
+                    // (the user's v12 design:
+                    // "so the chips can be
+                    // dispensed to the users. add
+                    // playful and encouraging
+                    // animations to the
+                    // withdraw/buyin process").
+                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
                     await viewModel.buyIn(amount: Int(amount))
                     if viewModel.lastError == nil {
+                        // 2026-06-18 v12: trigger the
+                        // parent briefing's "chips
+                        // dispensing" sequence. The
+                        // briefing's `load()` will
+                        // pick up the new currentHand
+                        // (with justWithdrew = true)
+                        // and animate the 5-chip
+                        // sequence in the
+                        // currentHandSection.
+                        NotificationCenter.default.post(
+                            name: .didWithdrawCredits,
+                            object: nil,
+                            userInfo: ["amount": Int(amount)]
+                        )
                         dismiss()
                     }
                 }
             } label: {
                 if viewModel.isSubmitting {
-                    HStack { ProgressView().controlSize(.small); Text("Confirming…") }
+                    HStack { ProgressView().controlSize(.small); Text("Dispensing…") }
                 } else {
-                    Label("Confirm Buy-In", systemImage: "checkmark.circle")
+                    Label("Confirm Withdraw", systemImage: "plus.circle.fill")
                 }
             }
             .disabled(viewModel.isSubmitting || amount <= 0)

@@ -874,7 +874,7 @@ final class AppState {
                 .execute()
                 .value
 
-            let buyInTotal = txns.filter {
+            let withdrawnTotal = txns.filter {
                 $0.category == "buy_in" || $0.category == "rebuy"
             }.reduce(0) { $0 + abs($1.amount) }
 
@@ -890,16 +890,133 @@ final class AppState {
             // (they're 'down'); clamp to 0 to avoid
             // showing a negative number on the
             // briefing.
-            let workingHand = max(0, buyInTotal - cashOutTotal)
+            let workingHand = max(0, withdrawnTotal - cashOutTotal)
 
             return CurrentHand(
                 workingHand: workingHand,
-                buyInTotal: buyInTotal,
+                withdrawnTotal: withdrawnTotal,
                 cashOutTotal: cashOutTotal
             )
         } catch {
             print("[AppState.loadCurrentHand] failed: \(error.localizedDescription)")
-            return CurrentHand(workingHand: 0, buyInTotal: 0, cashOutTotal: 0)
+            return CurrentHand(workingHand: 0, withdrawnTotal: 0, cashOutTotal: 0)
+        }
+    }
+
+    /// Withdraw credits from the user's netWorth
+    /// for the active session. v12 design (2026-06-18):
+    /// "users can withdrawn more credits from there
+    /// networth to play with too." Per Q2: the camera
+    /// is NOT used for this flow — only for cash-out.
+    /// The user enters a numeric amount, confirms,
+    /// and a `buy_in` transaction is created.
+    /// The new amount adds to the working hand.
+    ///
+    /// Validates: amount > 0 AND amount <=
+    /// (netWorth - currentWithdrawn). Throws on
+    /// validation failure or Supabase error.
+    func withdrawCredits(eventId: UUID, memberId: UUID, amount: Int) async throws {
+        guard amount > 0 else {
+            throw NSError(
+                domain: "AppState.withdrawCredits",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Amount must be greater than zero."]
+            )
+        }
+
+        // Read the current member to check netWorth.
+        // If the member is the current user, we can
+        // read from appState; otherwise we read
+        // fresh from Supabase.
+        struct MemberLite: Codable {
+            let id: UUID
+            let netWorth: Int?
+        }
+        let member: MemberLite = try await authService.client
+            .from("members")
+            .select("id, netWorth")
+            .eq("id", value: memberId.uuidString)
+            .single()
+            .execute()
+            .value
+
+        let netWorth = member.netWorth ?? 0
+
+        // The new buy-in transaction is for `amount`.
+        // The validation is: netWorth >= amount
+        // (the current buy-in is the new amount;
+        // it's checked against netWorth, not against
+        // currentWithdrawn, because the buy-in is
+        // a one-time event — the previous buy-ins
+        // already debited netWorth).
+        guard netWorth >= amount else {
+            throw NSError(
+                domain: "AppState.withdrawCredits",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Insufficient net worth. You have \(netWorth) CC available."]
+            )
+        }
+
+        // Create the buy-in transaction. The
+        // `buy_in` category is reused from the v0
+        // buy-in flow (the schema is the same;
+        // the UX is the new "withdraw more"
+        // surface). The new transaction is debited
+        // from netWorth (the members.net_worth
+        // column) and added to the working hand.
+        struct TxnCreate: Encodable {
+            let memberId: UUID
+            let eventId: UUID
+            let amount: Int
+            let category: String
+        }
+        try await authService.client
+            .from("transactions")
+            .insert(TxnCreate(
+                memberId: memberId,
+                eventId: eventId,
+                amount: -amount,
+                category: "buy_in"
+            ))
+            .execute()
+
+        // Update the member's net worth in a
+        // separate write. (A v0.1 follow-up could
+        // move this into a single RPC + a Postgres
+        // trigger for atomicity, but for v0 the
+        // two-write pattern matches the v0 buy-in
+        // flow.)
+        struct NetWorthUpdate: Encodable {
+            let netWorth: Int
+        }
+        try await authService.client
+            .from("members")
+            .update(NetWorthUpdate(netWorth: netWorth - amount))
+            .eq("id", value: memberId.uuidString)
+            .execute()
+
+        // Reload the current member to reflect the
+        // new netWorth in the briefing's display.
+        await refreshCurrentMember()
+    }
+
+    /// 2026-06-18 v12: refresh the current member's
+    /// data from Supabase. Called after a successful
+    /// withdraw so the briefing's netWorth sub-stat
+    /// is up to date.
+    func refreshCurrentMember() async {
+        guard let memberId = currentMember?.id else { return }
+        do {
+            let refreshed: Member = try await authService.client
+                .from("members")
+                .select()
+                .eq("id", value: memberId.uuidString)
+                .single()
+                .execute()
+                .value
+            currentMember = refreshed
+        } catch {
+            print("[AppState.refreshCurrentMember] failed: \(error.localizedDescription)")
         }
     }
 

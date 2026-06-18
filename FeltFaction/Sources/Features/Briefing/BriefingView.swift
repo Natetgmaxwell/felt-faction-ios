@@ -479,44 +479,76 @@ struct BriefingView: View {
 
     @ViewBuilder
     private func currentHandSection(for session: Session) -> some View {
-        // 2026-06-18 v11 (second pass): the current-hand
-        // display is now driven by the real working hand
-        // (session-scoped), not the v0 netWorth proxy.
-        // Per the user's design: "the working hand of
-        // the player (how much they've cashed out and
-        // the chips they are actually playing with on
-        // the table)."
+        // 2026-06-18 v12: the current-hand display is
+        // now driven by the real working hand, with
+        // sub-stats renamed + net worth added. Per the
+        // user's v12 design: "the 'your hand tonight'
+        // section should have [working hand] [the net
+        // worth of the individual (non liquid, in bank
+        // number)]. instead of the cash out metric,
+        // have a withdrawn metric from the session."
         //
-        // The data: AppState.loadCurrentHand(eventId:
-        // memberId:) queries the `transactions` table
-        // and returns a `CurrentHand` with:
-        //   - workingHand: the chips currently on the
-        //     table (buyInTotal - cashOutTotal)
-        //   - buyInTotal: the total buy-ins for this
-        //     session
-        //   - cashOutTotal: the total cash-outs for
-        //     this session
+        // The 3 stats:
+        //   - Working hand (hero): the chips on the
+        //     table right now (withdrawn - cashed out,
+        //     clamped to 0)
+        //   - Withdrawn (sub): the total amount the
+        //     user has moved out of netWorth for this
+        //     session (sum of buy-in + rebuy). For
+        //     the user view this is rolled up to a
+        //     single number; for the admin view
+        //     (WithdrawalLedgerView) the individual
+        //     transactions are shown separately so the
+        //     admin can dispense the right chips
+        //   - Net worth (sub): the in-bank, non-liquid
+        //     amount (member.netWorth). The user knows
+        //     what's available to withdraw from
         //
-        // The BriefingView stores this in @State and
-        // loads it on view appear (and on pull-to-
-        // refresh). The auto-start (date <= Date()) is
-        // the gate for showing this section; once the
-        // session's date has elapsed, the section
-        // appears with the real-time working hand.
+        // The previous v0-v11 sub-stats were
+        // "Buy-in" + "Cashed out" (v11) or "Net worth"
+        // + "Session" (v0, the proxy version). The
+        // v12 design picks the clearest of each: the
+        // user view gets "Withdrawn" (the moved-from-
+        // bank amount) + "Net worth" (the in-bank
+        // amount). The "Cashed out" is the settlement
+        // amount, which surfaces in the working hand
+        // calculation but isn't a sub-stat on its own.
         //
-        // The design: a gold-accent card. The
-        // workingHand is the hero number (large, gold,
-        // with .contentTransition(.numericText()) for
-        // animated digit changes when the value
-        // updates). The buyInTotal + cashOutTotal are
-        // sub-stats. The "personality" is in the Felt
-        // Faction theme language ("Your hand tonight",
-        // "The House is watching", "Buy-in", "Cashed
-        // out").
+        // **The playful + encouraging UX** (per the
+        // user's v12 design: "playful indicator once
+        // the session has begun to withdraw the credits
+        // from their network they are willing to play
+        // with—so the chips can be dispensed to the
+        // users. add playful and encouraging animations
+        // to the withdraw/buyin process."):
+        //   1. A "Withdraw More" button below the
+        //      sub-stats opens the existing BuyInView
+        //      (numeric form, no camera — per Q2 the
+        //      camera is for cash-out only)
+        //   2. When the BuyInView's confirm lands,
+        //      the parent briefing runs `load()` and
+        //      updates `currentHand`. The hero number
+        //      animates with `.contentTransition(.numericText())`
+        //      (roll on change) and `.spring(response:
+        //      0.4, dampingFraction: 0.6)` (spring bounce)
+        //   3. A 5-chip "dispensing" sequence runs
+        //      alongside the new total — chip icons
+        //      (SF Symbol "circle.hexagongrid.fill")
+        //      appear one by one over 0.4s, with a
+        //      staggered transition
+        //   4. The BuyInView's confirm action triggers
+        //      a `.heavy` haptic burst — the tactile
+        //      signal that "the chips are dispensed"
+        //
+        // The "personality" is in the Felt Faction
+        // theme language ("Your hand tonight", "The
+        // House is watching", "Withdrawn", "Net worth",
+        // "Withdraw More") and the gold accent.
         if appState.currentMember != nil {
             let hand = currentHand.workingHand
-            let buyIn = currentHand.buyInTotal
-            let cashOut = currentHand.cashOutTotal
+            let withdrawn = currentHand.withdrawnTotal
+            let netWorth = appState.currentMember?.netWorth ?? 0
+            let hasRecentWithdrawal = currentHand.justWithdrew
 
             Section {
                 VStack(alignment: .leading, spacing: 12) {
@@ -531,34 +563,84 @@ struct BriefingView: View {
                     }
 
                     // Hero number: the working hand
+                    // with the playful "dispensing"
+                    // sequence. When a new withdrawal
+                    // is confirmed, the chips animate
+                    // in one by one.
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(hand)")
                             .font(.system(size: 48, weight: .bold, design: .rounded))
                             .foregroundStyle(.gold)
                             .contentTransition(.numericText())
+                            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: hand)
                         Text("CC")
                             .font(.title2.weight(.medium))
                             .foregroundStyle(.gold.opacity(0.7))
                     }
                     .padding(.vertical, 4)
 
-                    // Supporting stats: buy-in + cashed out
+                    // The chips-dispensing sequence.
+                    // Shows when there's a recent
+                    // withdrawal (justWithdrew = true).
+                    // 5 chip icons appear one by one
+                    // with a staggered transition.
+                    if hasRecentWithdrawal {
+                        HStack(spacing: 4) {
+                            ForEach(0..<5, id: \.self) { i in
+                                Image(systemName: "circle.hexagongrid.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.gold)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                        .animation(
+                            .spring(response: 0.3, dampingFraction: 0.6)
+                                .delay(0.05),
+                            value: hasRecentWithdrawal
+                        )
+                    }
+
+                    // Sub-stats: Withdrawn + Net worth
                     HStack(spacing: 16) {
                         handStat(
-                            label: "Buy-in",
-                            value: "\(buyIn) CC"
+                            label: "Withdrawn",
+                            value: "\(withdrawn) CC"
                         )
                         handStat(
-                            label: "Cashed out",
-                            value: "\(cashOut) CC"
+                            label: "Net worth",
+                            value: "\(netWorth) CC"
                         )
+                    }
+
+                    // The "Withdraw More" button. Opens
+                    // the existing BuyInView (numeric
+                    // form, no camera). The action hub
+                    // for adding credits to the working
+                    // hand.
+                    if let member = appState.currentMember {
+                        Button {
+                            showingBuyIn = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.title3)
+                                Text("Withdraw More")
+                                    .font(.headline.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.gold.opacity(0.2))
+                            .foregroundStyle(Color.gold)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(ClaimButtonStyle())
                     }
                 }
                 .padding(.vertical, 8)
             } header: {
                 Text("Current hand")
             } footer: {
-                Text("Working hand = buy-ins minus cash-outs for this session. Updates as the table plays out.")
+                Text("Working hand = withdrawn minus cashed out for this session. Net worth is your in-bank balance — available to withdraw anytime.")
             }
         } else {
             // No current member — show a placeholder

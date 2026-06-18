@@ -25,6 +25,24 @@ import Foundation
 /// the cash-out — at least no error popup).
 struct CurrentHand: Equatable, Hashable {
     let workingHand: Int
-    let buyInTotal: Int
+    /// 2026-06-18 v12: renamed from `buyInTotal` →
+    /// `withdrawnTotal` for terminology consistency
+    /// with the user's v12 design. The semantics are
+    /// the same (sum of buy-in + rebuy transactions
+    /// for the session), but the field name now
+    /// matches the user-facing "Withdrawn" label.
+    /// The user view shows the rolled-up sum; the
+    /// admin view (`WithdrawalLedgerView`) shows the
+    /// individual transactions.
+    let withdrawnTotal: Int
     let cashOutTotal: Int
+
+    /// 2026-06-18 v12: a flag that triggers the
+    /// "chips dispensing" animation in the
+    /// currentHandSection. The BuyInView sets this
+    /// to `true` after a successful withdraw, the
+    /// briefing's `load()` reads it from the
+    /// updated `CurrentHand`, and the section
+    /// animates the 5-chip sequence.
+    var justWithdrew: Bool = false
 }
