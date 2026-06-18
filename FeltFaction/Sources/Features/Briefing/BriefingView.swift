@@ -18,7 +18,7 @@ struct BriefingView: View {
     @State private var isLoading = false
     @State private var showingBuyIn = false
     @State private var showingCashout = false
-    @State private var currentHand: CurrentHand = .init(workingHand: 0, buyInTotal: 0, cashOutTotal: 0)
+    @State private var currentHand: CurrentHand = .init(workingHand: 0, withdrawnTotal: 0, cashOutTotal: 0)
     @Environment(AppState.self) private var appState
 
     // 2026-06-18 v10: cap is now dynamic (read from
@@ -617,7 +617,7 @@ struct BriefingView: View {
                     // form, no camera). The action hub
                     // for adding credits to the working
                     // hand.
-                    if let member = appState.currentMember {
+                    if appState.currentMember != nil {
                         Button {
                             showingBuyIn = true
                         } label: {
