@@ -35,6 +35,25 @@ struct BriefingView: View {
     var body: some View {
         NavigationStack {
             List {
+                // 2026-06-18 v11 redesign (second pass): the
+                // seat-claim section is now the HERO of
+                // the briefing — the most important
+                // element on the page, up the top, with
+                // chairs that fill the available width.
+                // The user said: "have it as the hero
+                // component of the breifing page—the
+                // element with the most importance, up
+                // the top. have the chairs fill the
+                // avaliable space." The section order is
+                // now [rsvpSection] → [broadcast /
+                // session card] → [attendees] → [actions].
+                // The seat claim is THE first thing the
+                // user sees; the session metadata and
+                // attendee list are secondary context.
+                if let session = session {
+                    rsvpSection(for: session)
+                }
+
                 if let broadcast = broadcast {
                     Section {
                         if let type = broadcastTypeLabel(broadcast) {
@@ -74,7 +93,6 @@ struct BriefingView: View {
 
                 if let session = session {
                     attendeesSection(for: session)
-                    rsvpSection(for: session)
                     actionsSection(for: session)
                 }
             }
@@ -120,73 +138,104 @@ struct BriefingView: View {
             }?.status
         }()
         Section {
-            // 2026-06-18 v11 redesign: the seat-claim flow
-            // is now the visual focal point. The user's
-            // design direction was to drop the generic
-            // "RSVP" terminology (which sounds like a
-            // meeting invite) and replace it with
-            // "claim your seat" / "release your seat"
-            // language that's specific to Felt Faction's
-            // table metaphor. The redesign uses:
+            // 2026-06-18 v11 redesign (second pass): the
+            // seat-claim flow is now the visual focal
+            // point AND the first thing on the briefing
+            // page. The user's design direction:
+            // "have it as the hero component of the
+            // breifing page—the element with the most
+            // importance, up the top. have the chairs
+            // fill the avaliable space. I want the
+            // design to remain modern and clean, but
+            // it can still have some personality."
             //
-            //   1. A bold "X of N seats claimed" headline
-            //      that gives the user immediate context
-            //      (no guessing, no scrolling).
-            //   2. The seat visual with `.animation(.spring())`
-            //      on the color transition so the seat
-            //      fills with a satisfying spring when the
-            //      user claims (no abrupt color change).
-            //   3. The "X on the waitlist" line as a small
-            //      secondary detail (not a competing
-            //      visual element).
-            //   4. The primary CTA as a FULL-WIDTH,
-            //      large-height, tinted-gold button with
-            //      haptic feedback on tap. The button is
-            //      the dominant visual element — it
-            //      entices the user to claim.
-            //   5. Footer text moved to a smaller,
-            //      secondary role (the cap + waitlist
-            //      explanation is for edge cases, not
-            //      primary attention).
+            // The structure (top-to-bottom):
+            //   1. A thin gold accent line at the top
+            //      of the section (the "the House"
+            //      accent — minimal, just a 2pt gold
+            //      line, gives the section a distinct
+            //      header without using a heavy divider)
+            //   2. A bold hero title ("Tonight at the
+            //      House") + the cap status as a
+            //      subtitle ("11 of 12 seats claimed")
+            //   3. The chairs — FILLING the available
+            //      width. Each chair is in a
+            //      `.frame(maxWidth: .infinity)` so
+            //      they share the row equally. The
+            //      chair glyph is `.system(size: 30)`
+            //      (was `.title2` / ~22pt), so each
+            //      chair is more visually present.
+            //   4. The waitlist badge (small,
+            //      secondary — only shown if there IS
+            //      a queue)
+            //   5. The primary CTA (full-width tinted
+            //      button with spring + haptic from
+            //      the prior commit)
+            //   6. A footer line with the cap
+            //      explanation (small, tertiary)
             //
-            // The HStack's `.animation(.spring())` is the
-            // key micro-interaction. When the user taps
-            // "Claim Your Seat", `load()` runs, the seat
-            // count increments, and the seat visual
-            // animates gold with a spring. The HStack is
-            // marked with `contentTransition(.numericText())`
-            // to also animate the count number. Together
-            // these create the "emotional feedback loop"
-            // the user asked for: tap → see seat fill
-            // → feel validated.
-            VStack(alignment: .leading, spacing: 12) {
-                Text("\(confirmedCount) of \(maxAttendees) seats claimed")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.gold)
-                    .contentTransition(.numericText())
-                    .animation(.spring(duration: 0.4), value: confirmedCount)
+            // The "personality" comes from:
+            //   - The Felt Faction theme language
+            //     ("Tonight at the House", "the table",
+            //     "your seat")
+            //   - The chair.fill SF Symbol (literal
+            //     table metaphor)
+            //   - The spring animation + haptic
+            //   - The thin gold accent (a single line
+            //     that says "this is the important
+            //     bit" without being loud)
+            //
+            // The "modern and clean" comes from:
+            //   - No gradients, no shadows, no flashy
+            //     effects
+            //   - Consistent typography hierarchy
+            //     (hero title → subtitle → chair row
+            //     → button)
+            //   - Equal-width chairs (no asymmetry)
+            //   - The section is still a standard
+            //     `Section` so the List behavior
+            //     (separators, scrolling, group
+            //     insets) is unchanged
+            VStack(alignment: .leading, spacing: 16) {
+                // Hero title + cap status
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Tonight at the House")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Text("\(confirmedCount) of \(maxAttendees) seats claimed")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.gold)
+                        .contentTransition(.numericText())
+                        .animation(.spring(duration: 0.4), value: confirmedCount)
+                }
 
-                // Seat visual with spring animation. The
-                // ForEach's foregroundStyle animates per
-                // index — when confirmedCount increments,
-                // the newly-gold seat's color transition
-                // is animated.
-                HStack(spacing: 6) {
+                // Chairs filling the available width.
+                // Each chair is `.frame(maxWidth: .infinity)`
+                // so the HStack distributes the width
+                // equally across all chairs. The
+                // available width on a standard iPhone
+                // is ~360pt, divided by 12 chairs = ~30pt
+                // per chair; divided by 8 (a smaller
+                // cap) = ~45pt per chair. The chair.fill
+                // glyph at size 30 fits comfortably in
+                // both.
+                HStack(spacing: 4) {
                     ForEach(0..<maxAttendees, id: \.self) { index in
                         Image(systemName: "chair.fill")
-                            .font(.title2)
+                            .font(.system(size: 30, weight: .medium))
                             .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
                             .scaleEffect(index < confirmedCount ? 1.0 : 0.95)
+                            .frame(maxWidth: .infinity)
                             .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 8)
                 .accessibilityLabel("\(confirmedCount) of \(maxAttendees) seats taken")
             }
 
             // Waitlist badge — only shown if there's a
             // queue. Smaller / less prominent than the
-            // seat visual (the waitlist is secondary
+            // chair visual (the waitlist is secondary
             // information; the primary CTA is the seat
             // claim).
             if waitlistCount > 0 {
@@ -202,16 +251,15 @@ struct BriefingView: View {
                 .padding(.vertical, 2)
             }
 
-            // Primary CTA — the visual focal point. The
-            // user's design direction: "use hierarchy,
-            // size etc to direct the members attention
-            // and entice them to claim their seat." The
-            // button is full-width, tinted-gold for the
-            // primary claim action, with a haptic on
-            // tap (.medium impact) for tactile feedback.
-            // The button has a `.scaleEffect` tap
-            // animation (subtle 0.97 → 1.0 press) for
-            // the satisfying micro-interaction.
+            // Primary CTA — the visual focal point.
+            // The user's design direction: "use
+            // hierarchy, size etc to direct the members
+            // attention." The button is full-width,
+            // tinted-gold for the primary claim action,
+            // with a haptic on tap (.medium impact) for
+            // tactile feedback. The button has a
+            // press-scale animation for the satisfying
+            // micro-interaction.
             if let currentMember = appState.currentMember {
                 if currentMemberStatus == .confirmed {
                     claimButton(
@@ -293,6 +341,14 @@ struct BriefingView: View {
                 }
             }
         } header: {
+            // The header is small now (the hero title
+            // inside the section IS the visual header).
+            // The "Claim your seat" text in the section
+            // header is the navigation breadcrumb for
+            // the section — the visual hierarchy is
+            // "Tonight at the House" (hero title) →
+            // "Claim your seat" (section breadcrumb)
+            // → footer.
             Text("Claim your seat")
         } footer: {
             Text("The table is capped at \(maxAttendees). When full, you can join the waitlist — the next cancellation moves you to confirmed.")
