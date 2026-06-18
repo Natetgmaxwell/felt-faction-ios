@@ -80,13 +80,29 @@ struct SettingsView: View {
     private var adminSection: some View {
         if appState.currentMember?.isAdminMember == true {
             Section {
+                // 2026-06-18 v10 refactor (commit 1 of the page
+                // reorganization): LiveSettlementBoard moved
+                // from SessionMainView's admin section to
+                // here. The destination is a small wrapper that
+                // looks up appState.activeSession and shows
+                // LiveSettlementBoard when a session is live,
+                // or a "no active session" placeholder when
+                // not. The wrapper avoids threading session
+                // through SettingsView's initializer (Settings
+                // has no business knowing about a specific
+                // session — it routes to the active one).
+                NavigationLink {
+                    LiveSettlementDestination()
+                } label: {
+                    Label("Live Settlement Board", systemImage: "tv")
+                }
+                // Phase 1.5: link to season config + chip set management
                 NavigationLink {
                     GenerateInviteView()
                 } label: {
                     Label("Invite Member", systemImage: "person.badge.plus")
                 }
-                // Phase 1.5: link to season config + chip set management
-                Text("Season configuration and chip set management land in 1.5 (admin-write Edge Functions).")
+                Text("Season configuration and chip set management land in 1.5 (admin-write Edge Functions). Pending invitations list + cancel + season starting amount fields land in the v10 batch.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } header: {
@@ -145,5 +161,40 @@ struct SettingsView: View {
     private func initials(for name: String) -> String {
         let parts = name.split(separator: " ").prefix(2)
         return parts.map { String($0.prefix(1)).uppercased() }.joined()
+    }
+}
+
+// MARK: - LiveSettlementDestination
+//
+// 2026-06-18 v10 refactor: small wrapper for the admin
+// settlement board. Looks up the active session and shows
+// LiveSettlementBoard if a session is live, or a "no active
+// session" placeholder if not. Keeps SettingsView's
+// initializer free of session parameters — Settings is
+// session-agnostic; it routes to the currently active one.
+private struct LiveSettlementDestination: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        if let session = appState.activeSession {
+            LiveSettlementBoard(session: session)
+        } else {
+            VStack(spacing: 16) {
+                Image(systemName: "tv.slash")
+                    .font(.system(size: 48))
+                    .foregroundStyle(.secondary)
+                Text("No active session to settle")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                Text("The settlement board appears when a session is live. The House is patient.")
+                    .font(.subheadline)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
+            .navigationTitle("Live Settlement")
+        }
     }
 }

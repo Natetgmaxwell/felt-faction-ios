@@ -70,17 +70,20 @@ struct SessionMainView: View {
                     Text("Buy in adds to your working hand. Cash out at the end of the night — photo your stack and let the House count.")
                 }
 
-                if member.isAdminMember {
-                    Section {
-                        NavigationLink {
-                            LiveSettlementBoard(session: session)
-                        } label: {
-                            Label("Live Settlement Board", systemImage: "tv")
-                        }
-                    } header: {
-                        Text("Admin")
-                    }
-                }
+                // 2026-06-18 v10 refactor (commit 1 of the
+                // page reorganization): LiveSettlementBoard moved
+                // from here to Settings → Admin section. The
+                // Session tab is becoming the Archive in a
+                // follow-up refactor; the live settlement surface
+                // consolidates in Settings where all admin
+                // surfaces live. See
+                // ideas/felt-faction-v10-improvements-2026-06-18.
+                //
+                // (the empty `if member.isAdminMember` block is
+                //  intentionally kept to preserve the slot for the
+                //  per-user buy-in view that lands in commit 2 —
+                //  admins will see a per-RSVP buy-in list here,
+                //  members will see a waitlist / no-op).
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
