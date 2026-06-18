@@ -112,15 +112,36 @@ final class AppState {
     }
 
     /// Sign out the current user.
+    ///
+    /// **The 2026-06-17 sign-out→sign-in bug fix:** the original
+    /// signOut cleared currentMember / activeSeason / activeSession
+    /// and set authState = .signedOut, but did NOT reset three
+    /// session-stateful flags. After signOut, the WelcomeView's
+    /// Sign in with Apple button was `.disabled(appState.isSigningIn)`,
+    /// and `isSigningIn` could be left in `true` from a hung prior
+    /// signIn (defer never ran, e.g., a network call that timed out
+    /// silently). The user would see the gold button stay greyed
+    /// out. Same class of bug: a stale `pendingInvite` from a prior
+    /// Universal Link would also carry over, and a stale
+    /// `lastAuthError` from a failed prior signIn would be visible
+    /// on the next sign-in attempt. All three are session-scoped
+    /// and must be cleared at signOut.
     func signOut() async {
         do {
             try await authService.signOut()
         } catch {
             // Logged but not surfaced — sign-out should be best-effort.
         }
+        // Reset ALL session-scoped state. The four below are
+        // explicitly cleared; isSigningIn / pendingInvite /
+        // lastAuthError were the bug — they were session-leak
+        // risks because nothing else in the lifecycle resets them.
         self.currentMember = nil
         self.activeSeason = nil
         self.activeSession = nil
+        self.isSigningIn = false
+        self.pendingInvite = nil
+        self.lastAuthError = nil
         self.authState = .signedOut
     }
 
@@ -364,7 +385,19 @@ final class AppState {
 
     /// Complete the sign-in after OAuth credentials are received.
     /// Called by SignInManagerDelegate.
+    ///
+    /// **The 2026-06-17 fix:** this method had `defer { isSigningIn
+    /// = false }` but was missing the matching `isSigningIn = true`
+    /// at the top. Inconsistent with `completeSignInWithApple` and
+    /// `completeVaultUnlock` which both set true + defer. Without
+    /// the true, the `isSigningIn` flag is a no-op for this code
+    /// path, the WelcomeView's SiwA button stays enabled during
+    /// the network call (allowing double-tap double-fire), and
+    /// `signInManager(_:didFailWith:)`'s direct `isSigningIn = false`
+    /// only fixes half the bug (the failure path resets, but the
+    /// success path never had a true to begin with).
     fileprivate func completeSignIn(oauthResult: OAuthResult, idToken: String, nonce: String) async {
+        isSigningIn = true
         defer { isSigningIn = false }
         do {
             // 1. Exchange OAuth credentials with Supabase
