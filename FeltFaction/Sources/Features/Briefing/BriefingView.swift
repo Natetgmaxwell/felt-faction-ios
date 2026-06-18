@@ -114,7 +114,17 @@ struct BriefingView: View {
 
                 if let session = session {
                     attendeesSection(for: session)
-                    actionsSection(for: session)
+                    // 2026-06-18 v13: the actions section
+                    // (which had the Buy-In + Cash-Out
+                    // buttons) is REMOVED. The Buy-In
+                    // flow is in currentHandSection's
+                    // "Withdraw More" button (v12). The
+                    // Cash-Out flow is in the new
+                    // cashOutHeroSection (this commit,
+                    // v13). The actions section is
+                    // redundant — both flows have their
+                    // own prominent entry points.
+                    cashOutHeroSection(for: session)
                 }
             }
             .listStyle(.insetGrouped)
@@ -473,6 +483,121 @@ struct BriefingView: View {
                 Text("Cash-Out unlocks when the session starts. Admins can test now.")
             } else {
                 Text("Buy-In deducts from net worth, adds to working hand. Cash-Out is the end-of-night stack photo.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cashOutHeroSection(for session: Session) -> some View {
+        // 2026-06-18 v13: the cash-out hero component.
+        // Per the user's design: "create a more
+        // prominate cash out component in the UI—also
+        // add in the micro interactions to the cashout
+        // UI. playful animations that make using the
+        // application a joy."
+        //
+        // The cash-out is a hero element (gold-accented,
+        // large hero number, big CTA) — same hierarchy
+        // pattern as the v11 seat-claim hero and the
+        // v12 current-hand hero. The component is
+        // only shown when:
+        //   1. The session is active (isActiveSession)
+        //   2. The user is RSVP'd (confirmed or
+        //      checkedIn status)
+        // — same gate as the old actions section's
+        // cash-out button.
+        //
+        // The CTA opens the existing CashoutView
+        // (camera-based, end-of-night stack photo).
+        // The CashoutView itself gets playful
+        // micro-interactions on the confirm flow
+        // (chips-stacking animation + .heavy haptic
+        // + spring bounce on the final CC number —
+        // same animation pattern as the v12 withdraw
+        // flow).
+        //
+        // Why this is in the briefing body (not in
+        // the actions section): per the user's
+        // explicit instruction: "when you add the
+        // improved cash out component in the UI. you
+        // can then delete the actions section of the
+        // briefing page as it will be redundant." The
+        // buy-in flow is in currentHandSection (v12's
+        // "Withdraw More" button). The cash-out flow
+        // is in this new section. The actions section
+        // has no remaining buttons — both flows are
+        // covered by their own prominent entry points.
+        if session.isActiveSession,
+           let member = appState.currentMember,
+           attendance.contains(where: { record in
+               record.eventId == session.id &&
+               record.memberId == member.id &&
+               (record.status == .confirmed || record.status == .checkedIn)
+           }) {
+            let hand = currentHand.workingHand
+
+            Section {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Header
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("End of night")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text("Settle the table.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    // Hero number: the working hand
+                    // (the chips on the table that
+                    // the user will cash out)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("\(hand)")
+                            .font(.system(size: 64, weight: .bold, design: .rounded))
+                            .foregroundStyle(.gold)
+                            .contentTransition(.numericText())
+                            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: hand)
+                        Text("CC")
+                            .font(.title2.weight(.medium))
+                            .foregroundStyle(.gold.opacity(0.7))
+                    }
+                    .padding(.vertical, 4)
+
+                    // Big "Settle the Table" CTA. Gold
+                    // fill, full-width, with the v11
+                    // ClaimButtonStyle press-scale. A
+                    // .medium haptic on tap (the
+                    // tactile signal that "this is the
+                    // big action" — the user's design:
+                    // "playful and encouraging
+                    // animations").
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        showingCashout = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "camera.viewfinder")
+                                .font(.title3)
+                            Text("Settle the Table")
+                                .font(.headline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.gold)
+                        .foregroundStyle(.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(ClaimButtonStyle())
+
+                    // Helper text: a one-liner about
+                    // the cash-out flow.
+                    Text("Photo your end-of-night stack. The House counts.")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 8)
+            } header: {
+                Text("Cash out")
             }
         }
     }

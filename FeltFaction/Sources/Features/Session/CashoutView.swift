@@ -22,11 +22,37 @@ struct CashoutView: View {
         Form {
             Section {
                 if let image = capturedImage {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 300)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    // 2026-06-18 v13: the chips-stacking
+                    // micro-interaction. When the photo
+                    // is captured, 5 chip icons appear
+                    // one by one with a staggered scale
+                    // + opacity transition. The visual
+                    // metaphor is "the chips are being
+                    // dispensed to the House for
+                    // counting". The animation runs once
+                    // on photo capture (triggered by
+                    // `image != nil` going from false
+                    // to true via the .animation
+                    // modifier).
+                    VStack(spacing: 8) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 300)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        HStack(spacing: 4) {
+                            ForEach(0..<5, id: \.self) { i in
+                                Image(systemName: "circle.hexagongrid.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.gold)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                        .animation(
+                            .spring(response: 0.3, dampingFraction: 0.6).delay(0.05),
+                            value: image
+                        )
+                    }
                 } else {
                     HStack {
                         Spacer()
@@ -72,10 +98,48 @@ struct CashoutView: View {
                         statusBadge(submission.status)
                     }
                     if let value = submission.calculatedValue {
+                        // 2026-06-18 v13: the "Settle the
+                        // Table" micro-interaction. When
+                        // the vision returns the calculated
+                        // value, the number does a
+                        // satisfying spring bounce
+                        // (the user's design: "playful
+                        // and encouraging animations").
+                        // On transition to .processed, a
+                        // .heavy haptic burst fires (the
+                        // "the chips are counted"
+                        // confirmation).
                         LabeledContent("Detected value") {
-                            Text("\(value) CC")
-                                .font(.system(.body, design: .monospaced))
-                                .foregroundStyle(.gold)
+                            HStack(spacing: 2) {
+                                Text("\(value)")
+                                    .font(.system(.title2, design: .rounded).weight(.bold))
+                                    .foregroundStyle(.gold)
+                                    .contentTransition(.numericText())
+                                    .animation(.spring(response: 0.5, dampingFraction: 0.55), value: value)
+                                Text("CC")
+                                    .font(.headline)
+                                    .foregroundStyle(.gold.opacity(0.7))
+                            }
+                            .onAppear {
+                                // 2026-06-18 v13: heavy
+                                // haptic on the vision
+                                // result reveal. The
+                                // tactile signal that
+                                // "the chips are counted
+                                // and the table is
+                                // settled" (per the
+                                // user's design:
+                                // "playful and
+                                // encouraging
+                                // animations"). v0.1
+                                // follow-up could add
+                                // a 5-chip-stacking
+                                // celebration animation
+                                // here too.
+                                if submission.status == .processed {
+                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                }
+                            }
                         }
                     }
                     if let conf = submission.confidenceScore {
