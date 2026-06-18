@@ -449,6 +449,256 @@ final class AppState {
         }
     }
 
+    // MARK: - Awards (v10)
+
+    /// Compute the current front-runner for each of the
+    /// four awards in the given season. Per the v10
+    /// design (2026-06-18): "display on the standing the
+    /// current front-runners for the badges like whale,
+    /// phoenix etc—and update these as the badges shift
+    /// hands."
+    ///
+    /// The four awards (per the v1 plan's SeasonAward):
+    /// - **Whale:** highest net worth (just the top of
+    ///   the leaderboard)
+    /// - **Veteran:** most sessions attended (count of
+    ///   `event_attendance` per member)
+    /// - **Phoenix:** paid off a loan with interest
+    ///   (the redemption arc; members with a paid_off
+    ///   loan that had `accrued_interest > 0`)
+    /// - **Drowning:** most outstanding loan balance
+    ///   (the bottom of the loan table; the most debt)
+    ///
+    /// Returns a dictionary keyed by award type. The
+    /// value is optional — an award type with no
+    /// eligible member (e.g., no paid-off loans for
+    /// Phoenix, or no loans at all for Drowning) has
+    /// `nil`. The StandingView handles the nil case
+    /// (shows "—" or hides the row).
+    ///
+    /// v0 limitation: this is computed on every
+    /// `load()` call (not subscribed in real time).
+    /// A future v10 follow-up could add a Supabase
+    /// Realtime subscription for live updates.
+    func loadAwardFrontRunners(seasonId: UUID) async -> [SeasonAward.AwardType: AwardFrontRunner?] {
+        var result: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
+
+        // Whale: highest net worth. The leaderboard
+        // is already sorted by net worth, so the top
+        // is the front-runner.
+        do {
+            let allMembers = try await AppState.adminService.listMembers()
+            if let top = allMembers.max(by: { ($0.netWorth ?? 0) < ($1.netWorth ?? 0) }) {
+                result[.whale] = AwardFrontRunner(
+                    awardType: .whale,
+                    memberId: top.id,
+                    memberName: top.name,
+                    value: Double(top.netWorth ?? 0),
+                    contextLabel: "Net worth"
+                )
+            }
+        } catch {
+            print("[loadAwardFrontRunners] whale: \(error.localizedDescription)")
+        }
+
+        // Veteran: most sessions attended. Count the
+        // event_attendance rows per member, take the max.
+        do {
+            struct AttendanceRow: Codable {
+                let member_id: UUID
+            }
+            let rows: [AttendanceRow] = try await authService.client
+                .from("event_attendance")
+                .select("member_id")
+                .in("status", values: ["confirmed", "checked_in"])
+                .execute()
+                .value
+            var counts: [UUID: Int] = [:]
+            for row in rows {
+                counts[row.member_id, default: 0] += 1
+            }
+            if let (topId, count) = counts.max(by: { $0.value < $1.value }) {
+                // Look up the member's name
+                let members = try await AppState.adminService.listMembers()
+                if let member = members.first(where: { $0.id == topId }) {
+                    result[.veteran] = AwardFrontRunner(
+                        awardType: .veteran,
+                        memberId: topId,
+                        memberName: member.name,
+                        value: Double(count),
+                        contextLabel: "Sessions attended"
+                    )
+                }
+            }
+        } catch {
+            print("[loadAwardFrontRunners] veteran: \(error.localizedDescription)")
+        }
+
+        // Phoenix: paid off a loan with interest. The
+        // redemption arc. Query loans for the season
+        // where is_paid_off = true AND accrued_interest > 0.
+        // Take the member with the highest accrued_interest
+        // (i.e., the most impressive redemption).
+        do {
+            struct PaidOffLoan: Codable {
+                let member_id: UUID
+                let accrued_interest: Int
+                let principal: Int
+            }
+            let rows: [PaidOffLoan] = try await authService.client
+                .from("loans")
+                .select("member_id, accrued_interest, principal")
+                .eq("season_id", value: seasonId.uuidString)
+                .eq("is_paid_off", value: "true")
+                .gt("accrued_interest", value: 0)
+                .execute()
+                .value
+            // Group by member, take the highest total
+            // interest paid
+            var totals: [UUID: Int] = [:]
+            for row in rows {
+                totals[row.member_id, default: 0] += row.accrued_interest
+            }
+            if let (topId, totalInterest) = totals.max(by: { $0.value < $1.value }) {
+                let members = try await AppState.adminService.listMembers()
+                if let member = members.first(where: { $0.id == topId }) {
+                    result[.phoenix] = AwardFrontRunner(
+                        awardType: .phoenix,
+                        memberId: topId,
+                        memberName: member.name,
+                        value: Double(totalInterest),
+                        contextLabel: "CC of interest paid off"
+                    )
+                }
+            }
+        } catch {
+            print("[loadAwardFrontRunners] phoenix: \(error.localizedDescription)")
+        }
+
+        // Drowning: most outstanding loan balance.
+        // The "opposite" of Phoenix — the member with
+        // the most debt at season end.
+        do {
+            struct ActiveLoan: Codable {
+                let member_id: UUID
+                let principal: Int
+                let accrued_interest: Int
+                let outstanding_balance: Int?
+            }
+            let rows: [ActiveLoan] = try await authService.client
+                .from("loans")
+                .select("member_id, principal, accrued_interest, outstanding_balance")
+                .eq("season_id", value: seasonId.uuidString)
+                .eq("is_paid_off", value: "false")
+                .execute()
+                .value
+            // Group by member, sum the outstanding
+            // (fall back to computed if the generated
+            // column is missing)
+            var totals: [UUID: Int] = [:]
+            for row in rows {
+                let outstanding = row.outstanding_balance
+                    ?? (row.principal + row.accrued_interest)
+                totals[row.member_id, default: 0] += outstanding
+            }
+            if let (topId, debt) = totals.max(by: { $0.value < $1.value }) {
+                let members = try await AppState.adminService.listMembers()
+                if let member = members.first(where: { $0.id == topId }) {
+                    result[.drowning] = AwardFrontRunner(
+                        awardType: .drowning,
+                        memberId: topId,
+                        memberName: member.name,
+                        value: Double(debt),
+                        contextLabel: "CC of outstanding debt"
+                    )
+                }
+            }
+        } catch {
+            print("[loadAwardFrontRunners] drowning: \(error.localizedDescription)")
+        }
+
+        return result
+    }
+
+    /// Load the season-end "permanent" awards (the hall
+    /// of fame). Reads from `season_awards` (the v1
+    /// plan's table that records the final winner per
+    /// (season, award_type) at season close).
+    ///
+    /// Per the user's v10 design: "once the season is
+    /// over the badges become perminate and get awarded
+    /// like the whale of season 1 (2026)—to add a sense
+    /// of rapport."
+    ///
+    /// Returns a list of `PermanentAward` (flattened
+    /// with the season + member names for display).
+    /// The StandingView renders these as "Whale of
+    /// Season 1 (2026)" rows in the "Season hall of
+    /// fame" section.
+    ///
+    /// **v0 limitation:** the season_awards table is
+    /// written to by an external system (probably an
+    /// admin-triggered Edge Function or a SQL trigger
+    /// on season close). The iOS app only reads. If
+    /// the table is empty (no season has ended yet),
+    /// the hall-of-fame section shows "No permanent
+    /// awards yet. The House remembers."
+    func loadAwardHistory() async -> [PermanentAward] {
+        do {
+            // Get the season_awards rows, newest first
+            let awards: [SeasonAward] = try await authService.client
+                .from("season_awards")
+                .select()
+                .order("awarded_at", ascending: false)
+                .limit(20)
+                .execute()
+            guard let decoded: [SeasonAward] = try awards.value as? [SeasonAward] else {
+                return []
+            }
+
+            // For each award, look up the season + member
+            // names. N+1 queries (one per award) is the
+            // v0 approach; a future v10 follow-up could
+            // use a nested select (Supabase's
+            // `select("*, season:seasons(name, number),
+            // member:members(name)")` pattern).
+            var result: [PermanentAward] = []
+            let calendar = Calendar.current
+            for award in decoded {
+                let season: Season? = try? await authService.client
+                    .from("seasons")
+                    .select()
+                    .eq("id", value: award.seasonId.uuidString)
+                    .single()
+                    .execute()
+                    .value
+                let member: Member? = try? await authService.client
+                    .from("members")
+                    .select()
+                    .eq("id", value: award.memberId.uuidString)
+                    .single()
+                    .execute()
+                    .value
+                if let season = season, let member = member {
+                    result.append(PermanentAward(
+                        id: award.id,
+                        seasonNumber: season.number,
+                        seasonName: season.name,
+                        year: calendar.component(.year, from: award.awardedAt),
+                        awardType: award.awardType,
+                        memberId: award.memberId,
+                        memberName: member.name,
+                        awardedAt: award.awardedAt
+                    ))
+                }
+            }
+            return result
+        } catch {
+            print("[loadAwardHistory] failed: \(error.localizedDescription)")
+            return []
+        }
+    }
+
     // MARK: - Archive (past sessions)
 
     /// Load the most recent past sessions for the Archive

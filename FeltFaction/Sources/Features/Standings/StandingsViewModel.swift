@@ -7,6 +7,7 @@ import Supabase
 /// recent session history. This is the main member-facing
 /// "how am I doing" screen.
 @Observable
+@Observable
 final class StandingsViewModel {
     // MARK: - Loaded data
 
@@ -27,6 +28,20 @@ final class StandingsViewModel {
     /// current member's attendance + P&L for each).
     var recentSessions: [SessionWithPnL] = []
 
+    // 2026-06-18 v10: the current front-runner for each
+    // of the four awards (Whale, Phoenix, Veteran,
+    // Drowning). The dictionary is keyed by award type;
+    // the value is optional (an award with no eligible
+    // member has nil). The StandingView's "Current
+    // front-runners" section reads this.
+    var awardFrontRunners: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
+
+    // 2026-06-18 v10: the season-end "permanent" awards
+    // (the hall of fame). The user's design: "the whale
+    // of season 1 (2026)". Loaded from the
+    // season_awards table at season close.
+    var awardHistory: [PermanentAward] = []
+
     // MARK: - UI state
 
     var isLoading: Bool = false
@@ -36,14 +51,17 @@ final class StandingsViewModel {
 
     private let supabase: SupabaseClient
     private let adminService: AdminService
+    private let appState: AppState?
 
     init(
         currentMember: Member? = nil,
-        supabase: SupabaseClient = AppSupabase.client
+        supabase: SupabaseClient = AppSupabase.client,
+        appState: AppState? = nil
     ) {
         self.currentMember = currentMember
         self.supabase = supabase
         self.adminService = AdminService(client: supabase)
+        self.appState = appState
     }
 
     // MARK: - Loading
@@ -69,6 +87,17 @@ final class StandingsViewModel {
 
             // 3. Load the current member's attendance + P&L for recent sessions
             self.recentSessions = try await loadRecentSessions(for: member.id)
+
+            // 4. (v10) Load the current front-runner for each award
+            if let seasonId = self.activeSeason?.id,
+               let appState = self.appState {
+                self.awardFrontRunners = await appState.loadAwardFrontRunners(seasonId: seasonId)
+            }
+
+            // 5. (v10) Load the season-end permanent badges
+            if let appState = self.appState {
+                self.awardHistory = await appState.loadAwardHistory()
+            }
         } catch {
             self.lastError = error.localizedDescription
         }

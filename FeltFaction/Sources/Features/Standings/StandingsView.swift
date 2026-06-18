@@ -11,10 +11,14 @@ import SwiftUI
 struct StandingsView: View {
     let member: Member
     @State private var viewModel: StandingsViewModel
+    @Environment(AppState.self) private var appState
 
-    init(member: Member) {
+    init(member: Member, appState: AppState? = nil) {
         self.member = member
-        _viewModel = State(initialValue: StandingsViewModel(currentMember: member))
+        _viewModel = State(initialValue: StandingsViewModel(
+            currentMember: member,
+            appState: appState
+        ))
     }
 
     var body: some View {
@@ -22,6 +26,8 @@ struct StandingsView: View {
             List {
                 yourStandingSection
                 leaderboardSection
+                frontRunnersSection
+                hallOfFameSection
                 recentSessionsSection
             }
             .listStyle(.insetGrouped)
@@ -107,6 +113,58 @@ struct StandingsView: View {
             }
         }
     }
+
+    // MARK: - Current front-runners (v10)
+
+    @ViewBuilder
+    private var frontRunnersSection: some View {
+        let hasAny = viewModel.awardFrontRunners.contains { $0.value != nil }
+        if hasAny {
+            Section {
+                AwardFrontRunnerRow(
+                    label: "The Whale",
+                    icon: "circle.hexagongrid.fill",
+                    runner: viewModel.awardFrontRunners[.whale] ?? nil
+                )
+                AwardFrontRunnerRow(
+                    label: "The Phoenix",
+                    icon: "flame.fill",
+                    runner: viewModel.awardFrontRunners[.phoenix] ?? nil
+                )
+                AwardFrontRunnerRow(
+                    label: "The Veteran",
+                    icon: "shield.fill",
+                    runner: viewModel.awardFrontRunners[.veteran] ?? nil
+                )
+                AwardFrontRunnerRow(
+                    label: "The Drowning",
+                    icon: "arrow.down.right.circle.fill",
+                    runner: viewModel.awardFrontRunners[.drowning] ?? nil
+                )
+            } header: {
+                Text("Current front-runners")
+            } footer: {
+                Text("The House watches. The lead shifts as net worth, loans, and attendance change. Pull to refresh.")
+            }
+        }
+    }
+
+    // MARK: - Hall of fame (v10)
+
+    @ViewBuilder
+    private var hallOfFameSection: some View {
+        if !viewModel.awardHistory.isEmpty {
+            Section {
+                ForEach(viewModel.awardHistory) { award in
+                    HallOfFameRow(award: award)
+                }
+            } header: {
+                Text("Season hall of fame")
+            } footer: {
+                Text("Permanent. The badge carries forward once the season ends. The House remembers.")
+            }
+        }
+    }
 }
 
 // MARK: - Sub-views
@@ -184,6 +242,71 @@ private struct SessionPnLRow: View {
                         .foregroundStyle(.green)
                 }
             }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// A single front-runner row. v10 (2026-06-18).
+/// Shows the award name, the icon, the front-runner's
+/// name, and the metric value. If there's no
+/// front-runner (e.g., no paid-off loans for Phoenix),
+/// the row is hidden (the section-level `hasAny`
+/// check filters out empty awards).
+private struct AwardFrontRunnerRow: View {
+    let label: String
+    let icon: String
+    let runner: AwardFrontRunner?
+
+    var body: some View {
+        if let runner = runner {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(.gold)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(runner.memberName)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                }
+                Spacer()
+                Text("\(Int(runner.value))")
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.gold)
+                Text(runner.contextLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+/// A single hall-of-fame row. v10 (2026-06-18).
+/// Shows the award title (e.g., "Whale of Season 1
+/// (2026)") with the award's icon.
+private struct HallOfFameRow: View {
+    let award: PermanentAward
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: award.icon)
+                .font(.title3)
+                .foregroundStyle(.gold)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(award.displayTitle)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(award.memberName)
+                    .font(.subheadline)
+                    .foregroundStyle(.gold)
+            }
+            Spacer()
         }
         .padding(.vertical, 2)
     }
