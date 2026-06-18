@@ -906,13 +906,31 @@ struct BriefingView: View {
         ) {
             Button("Remove (no-show tax applies)", role: .destructive) {
                 if let record = memberToRemove {
+                    // 2026-06-18 v13 build fix v2: the
+                    // v13 commit's `} catch {` block
+                    // was malformed — `catch` is only
+                    // valid after a `do` block, not
+                    // after a closure. The fix: wrap
+                    // the throwing call in a
+                    // `do { try await ... } catch { ... }`
+                    // INSIDE the Task. The Task itself
+                    // is non-throwing (no `try` on the
+                    // outer Task.init). The error is
+                    // logged to stdout; the user-facing
+                    // surface is the existing AppState.
+                    // lastAuthError state, surfaced via
+                    // the briefing's error banner.
                     Task {
-                        await appState.adminCancelRSVP(
-                            eventId: session.id,
-                            memberId: record.memberId,
-                            isNoShowRemoval: true
-                        )
-                        await load()
+                        do {
+                            try await appState.adminCancelRSVP(
+                                eventId: session.id,
+                                memberId: record.memberId,
+                                isNoShowRemoval: true
+                            )
+                            await load()
+                        } catch {
+                            print("[BriefingView] admin remove-claim failed: \(error.localizedDescription)")
+                        }
                     }
                 }
                 memberToRemove = nil
