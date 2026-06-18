@@ -212,6 +212,39 @@ final class AppState {
         }
     }
 
+    // MARK: - Archive (past sessions)
+
+    /// Load the most recent past sessions for the Archive
+    /// tab. The v10 refactor moved the read-only history
+    /// view from the old Session tab to a dedicated
+    /// Archive; this query is the data source.
+    ///
+    /// "Past" = status `settled` or `closed` (the v1 plan's
+    /// session lifecycle states). Ordered by date descending
+    /// so the most recent session is at the top of the
+    /// list. Limit 50 — the cap matches the v1 plan's
+    /// "show the last 50 sessions" pagination note.
+    ///
+    /// Errors are swallowed (returns empty array) — the
+    /// Archive view handles the empty state. The actual
+    /// error message is logged in the catch for debugging.
+    func loadPastSessions() async -> [PastSession] {
+        do {
+            let events: [PastSession] = try await authService.client
+                .from("events")
+                .select("id, date, theme, location, status")
+                .in("status", values: ["settled", "closed"])
+                .order("date", ascending: false)
+                .limit(50)
+                .execute()
+                .value
+            return events
+        } catch {
+            print("[AppState.loadPastSessions] failed: \(error.localizedDescription)")
+            return []
+        }
+    }
+
     // MARK: - Invite flow
 
     /// Handle a Universal Link or custom URL scheme that points at

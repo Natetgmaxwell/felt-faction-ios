@@ -6,7 +6,6 @@ import SwiftUI
 /// - Standing (your stats + the leaderboard)
 /// - Settings (profile + sign out)
 /// - + Admin: Invite (admin surface for invite generation)
-/// - + Admin: Settle (admin live settlement board)
 struct MainTabView: View {
     let role: AppState.Role
     @Environment(AppState.self) private var appState
@@ -17,30 +16,17 @@ struct MainTabView: View {
                 .tabItem { Label("Briefing", systemImage: "doc.text") }
 
             if let member = appState.currentMember {
-                if let session = appState.activeSession {
-                    SessionMainView(session: session, member: member)
-                        .tabItem { Label("Session", systemImage: "suit.spade") }
-                } else {
-                    NavigationStack {
-                        VStack(spacing: 16) {
-                            Image(systemName: "suit.diamond.fill")
-                                .font(.system(size: 48))
-                                .foregroundStyle(.gold)
-                            Text("No active session")
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                            Text("The House is patient. Check the Briefing for the next session.")
-                                .font(.subheadline)
-                                .foregroundStyle(.tertiary)
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 32)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.black)
-                        .navigationTitle("Session")
-                    }
-                    .tabItem { Label("Session", systemImage: "suit.spade") }
-                }
+                // 2026-06-18 v10 refactor (commit 2 of the
+                // page reorganization): SessionMainView is
+                // now ArchiveView. The Session tab becomes
+                // the Archive — past sessions only, no
+                // current-session actions (those move to
+                // Briefing in commit 5). The "no active
+                // session" placeholder is no longer needed
+                // because the Archive doesn't depend on
+                // whether a session is live.
+                ArchiveView()
+                    .tabItem { Label("Archive", systemImage: "archivebox") }
 
                 StandingsView(member: member)
                     .tabItem { Label("Standing", systemImage: "chart.line.uptrend.xyaxis") }
