@@ -34,7 +34,10 @@
 		9980E08C8D40A6E7DFA33E4A /* AuthServicePayloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D55EC4B4A08423FF9F6795C /* AuthServicePayloadTests.swift */; };
 		9DCAC4A85580D26F29C2F384 /* FeltyTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1464CEF7249B0CFDB6946B2 /* FeltyTemplate.swift */; };
 		A0EAC0BFD0F6FA25BF8BA626 /* StackSubmissionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6627F179FE5900C60553C51E /* StackSubmissionService.swift */; };
-		A5E880330EBCD7CF85EA8BE3 /* Supabase.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 65B5C8BF31841C3887B495BC /* Supabase.xcconfig */; };
+		A1B2C3D4E5F6A7B8C9D0E1FB /* CreateSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1FA /* CreateSessionView.swift */; };
+		A1B2C3D4E5F6A7B8C9D0E1FD /* CurrentHand.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1FC /* CurrentHand.swift */; };
+		A1B2C3D4E5F6A7B8C9D0E2FB /* WithdrawalLedgerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E2FA /* WithdrawalLedgerView.swift */; };
+		A1B2C3D4E5F6A7B8C9D0E2FD /* NewSeasonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E2FC /* NewSeasonView.swift */; };
 		AA8CB42F4FDD141B1B325485 /* BuyInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6CB2BB33F6A8EA2AB39A7EC /* BuyInView.swift */; };
 		ACD508423F919B4089522A18 /* FeltFactionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D0A2802DEAB3F2F7D82F3A /* FeltFactionApp.swift */; };
 		B3A1865361C5313A5DBA8D54 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35F58269FB50A99E9D3B43A /* AuthService.swift */; };
@@ -48,10 +51,7 @@
 		F3351D1899F760E6F16B6EF9 /* FeltyMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1958462C855193962D5581 /* FeltyMessageTests.swift */; };
 		F860A0431FF74F8041D991C2 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 131970CAACE7B63662F0C212 /* MainTabView.swift */; };
 		FE4C74D9EEF733A558F96080 /* InvitationGateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AF73DB74B2DC56A8CAA967A /* InvitationGateView.swift */; };
-		A1B2C3D4E5F6A7B8C9D0E1FB /* CreateSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1FA /* CreateSessionView.swift */; };
-				A1B2C3D4E5F6A7B8C9D0E1FD /* CurrentHand.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E1FC /* CurrentHand.swift */; };
-				A1B2C3D4E5F6A7B8C9D0E2FB /* WithdrawalLedgerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E2FA /* WithdrawalLedgerView.swift */; };
-				A1B2C3D4E5F6A7B8C9D0E2FD /* NewSeasonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6A7B8C9D0E2FC /* NewSeasonView.swift */; };
+		65B5C8BF31841C3887B49AAA /* Supabase.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 65B5C8BF31841C3887B495BC /* Supabase.xcconfig */; };
 		/* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,11 +72,12 @@
 		131970CAACE7B63662F0C212 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		19A53A1D86FDA8A0D640BD29 /* Season.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Season.swift; sourceTree = "<group>"; };
 		1C92F26C99C47D86F0423CF4 /* BriefingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefingView.swift; sourceTree = "<group>"; };
+		2B3EDC6A2FE377BB005D729D /* FeltFaction.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = FeltFaction.entitlements; path = FeltFaction/FeltFaction.entitlements; sourceTree = "<group>"; };
 		3EACCEA7A57D5D45203AFE4E /* PastSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PastSession.swift; sourceTree = "<group>"; };
 		430A0F2EA99740CAC8CFC717 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		4AF73DB74B2DC56A8CAA967A /* InvitationGateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationGateView.swift; sourceTree = "<group>"; };
 		4B1958462C855193962D5581 /* FeltyMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyMessageTests.swift; sourceTree = "<group>"; };
-		4F7D07BAF6B0E5B221F804C4 /* FeltFactionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FeltFactionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4F7D07BAF6B0E5B221F804C4 /* FeltFactionTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FeltFactionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		596E673A06FE7A64AED9EC53 /* ArchiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveView.swift; sourceTree = "<group>"; };
 		65B5C8BF31841C3887B495BC /* Supabase.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Supabase.xcconfig; sourceTree = "<group>"; };
 		6627F179FE5900C60553C51E /* StackSubmissionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StackSubmissionService.swift; sourceTree = "<group>"; };
@@ -88,9 +89,13 @@
 		90F29F37D659BFB90508567F /* AdminService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminService.swift; sourceTree = "<group>"; };
 		93D9DC2C92BC1C4AAA197D04 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		942DA6EC7E36CBB6546BA814 /* CashoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashoutView.swift; sourceTree = "<group>"; };
-		9BC49466E9BB9B97F088BC76 /* FeltFaction.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FeltFaction.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9BC49466E9BB9B97F088BC76 /* FeltFaction.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FeltFaction.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		9F251C09C8EC273F69F8057E /* FeltyMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyMessage.swift; sourceTree = "<group>"; };
 		A1464CEF7249B0CFDB6946B2 /* FeltyTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyTemplate.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6A7B8C9D0E1FA /* CreateSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateSessionView.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6A7B8C9D0E1FC /* CurrentHand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentHand.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6A7B8C9D0E2FA /* WithdrawalLedgerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WithdrawalLedgerView.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6A7B8C9D0E2FC /* NewSeasonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSeasonView.swift; sourceTree = "<group>"; };
 		A5DE0475D303E1FABEC660BE /* InvitationURLParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationURLParserTests.swift; sourceTree = "<group>"; };
 		B613C358D1FE4347B6CE6659 /* Member.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Member.swift; sourceTree = "<group>"; };
 		BB1A476B7D7B4DE918CFC90F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -108,12 +113,7 @@
 		F1ED5D634E81ED0D6A1FFD8F /* ChipDenomination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipDenomination.swift; sourceTree = "<group>"; };
 		F8129FC63E6C2E969A1FDED5 /* GenerateInviteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerateInviteView.swift; sourceTree = "<group>"; };
 		FE81DDBE64AA2322F665EB4E /* FeltyVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyVoice.swift; sourceTree = "<group>"; };
-		2B3EDC6A2FE377BB005D729D /* FeltFaction.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = FeltFaction.entitlements; path = FeltFaction/FeltFaction.entitlements; sourceTree = "<group>"; };
-				A1B2C3D4E5F6A7B8C9D0E1FA /* CreateSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateSessionView.swift; sourceTree = "<group>"; };
-				A1B2C3D4E5F6A7B8C9D0E1FC /* CurrentHand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentHand.swift; sourceTree = "<group>"; };
-				A1B2C3D4E5F6A7B8C9D0E2FA /* WithdrawalLedgerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WithdrawalLedgerView.swift; sourceTree = "<group>"; };
-				A1B2C3D4E5F6A7B8C9D0E2FC /* NewSeasonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSeasonView.swift; sourceTree = "<group>"; };
-		/* End PBXFileReference section */
+/* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		F6FEC7998D27A72190228F60 /* Frameworks */ = {
@@ -416,7 +416,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1500;
+				LastUpgradeCheck = 2650;
 				TargetAttributes = {
 					8798BF6B16D0A30B27AF088A = {
 						DevelopmentTeam = 37S7KT7W83;
@@ -453,7 +453,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EFE3C69A7B1730B9A8A459AF /* Assets.xcassets in Resources */,
-				A5E880330EBCD7CF85EA8BE3 /* Supabase.xcconfig in Resources */,
+				65B5C8BF31841C3887B49AAA /* Supabase.xcconfig in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -530,8 +530,8 @@
 		32826CB74FB72E1DBB9D240F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -549,8 +549,8 @@
 		8C3E40CC810DE27ACE00AA38 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -572,8 +572,8 @@
 		B53704F0B0B852FEEAF9D595 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -603,10 +603,12 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -627,6 +629,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -636,8 +639,8 @@
 		B989FE01B845E2E62A2EA9C0 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -667,10 +670,12 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -684,6 +689,7 @@
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -693,8 +699,8 @@
 		BE844B958EDBF876C829F16B /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -712,8 +718,8 @@
 		E369D249CA0074E232241A7C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FeltFaction/FeltFaction.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
