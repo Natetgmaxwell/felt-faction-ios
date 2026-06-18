@@ -56,6 +56,22 @@ final class AppState {
     /// The active season (populated from Supabase on sign-in).
     var activeSeason: Season?
 
+    /// The per-session member cap. v10 design (2026-06-18):
+    /// "set by the adimins in the settings page" + "have
+    /// a visual of seats where the gold ones represent
+    /// the ones that are taken and the grey ones are the
+    /// ones the members can RSVP to claim."
+    ///
+    /// **v0 limitation:** in-memory only. The cap is
+    /// editable in the Settings UI but resets to 12 on
+    /// app restart. The persistence layer is a follow-up
+    /// (would need a settings table or a new column on
+    /// `seasons`). The default of 12 matches the v1
+    /// plan's "Felt Faction's 12-person cap" hard cap
+    /// and the BriefingView reads from this property
+    /// (replacing the previous hardcoded constant).
+    var memberCap: Int = 12
+
     /// The active session — the most recent event with status 'active'
     /// or 'planned' in the near future.
     var activeSession: Session?
@@ -352,6 +368,48 @@ final class AppState {
                 .execute()
         } catch {
             print("[AppState.cancelInvite] failed: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Season settings (v10)
+
+    /// Update the season's starting chip allocation.
+    /// v10 design (2026-06-18): "the admins can change
+    /// the amount of CCs a new user starts with/the
+    /// amount of CCs all members start with at the
+    /// beginning of a season."
+    ///
+    /// This updates the existing `seasons.starting_chip_allocation`
+    /// column (added in the v1 migration, commit
+    /// `d6879b4` per the migration comment "X chips per
+    /// member at season start"). The change is per-season
+    /// — it does NOT retroactively update existing
+    /// members' `net_worth` (that's a separate v10
+    /// follow-up: "season reset" bulk action that sets
+    /// all members' net_worth to the new amount).
+    ///
+    /// Errors are propagated (thrown) so the Settings
+    /// view can surface them inline.
+    func updateSeasonStart(seasonId: UUID, newStart: Int) async throws {
+        struct SeasonStartUpdate: Encodable {
+            let starting_chip_allocation: Int
+        }
+        try await authService.client
+            .from("seasons")
+            .update(SeasonStartUpdate(starting_chip_allocation: newStart))
+            .eq("id", value: seasonId.uuidString)
+            .execute()
+
+        // Refresh the in-memory copy so the Settings view
+        // reflects the new value without a manual reload.
+        if activeSeason?.id == seasonId {
+            // Update the local activeSeason's startingChipAllocation
+            // by re-querying. The simplest path: re-call
+            // loadActiveSeason. The heavier path: mutate
+            // activeSeason directly. The re-query is safer
+            // (no chance of a partial update) and the cost
+            // is one extra network round-trip per save.
+            await loadActiveSeason()
         }
     }
 

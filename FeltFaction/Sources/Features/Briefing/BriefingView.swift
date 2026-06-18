@@ -20,12 +20,12 @@ struct BriefingView: View {
     @State private var showingCashout = false
     @Environment(AppState.self) private var appState
 
-    // 2026-06-18 v0: hardcoded member cap. The Settings →
-    // Admin field for the per-session cap lands in commit 7
-    // of the v10 batch (the "settings: season starting
-    // amount + member cap" item). For now, 12 matches the
-    // v1 plan's "Felt Faction's 12-person cap" hard cap.
-    private let maxAttendees = 12
+    // 2026-06-18 v10: cap is now dynamic (read from
+    // appState.memberCap, editable in Settings). The
+    // Settings → Season settings section is the new
+    // admin surface for this knob. The hardcoded 12
+    // moved to appState.memberCap's default value.
+    private var maxAttendees: Int { appState.memberCap }
 
     private let supabase = AppSupabase.client
     private let adminService = AdminService()

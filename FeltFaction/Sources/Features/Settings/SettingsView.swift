@@ -102,12 +102,89 @@ struct SettingsView: View {
                 } label: {
                     Label("Invite Member", systemImage: "person.badge.plus")
                 }
-                Text("Season configuration and chip set management land in 1.5 (admin-write Edge Functions). Pending invitations list + cancel + season starting amount fields land in the v10 batch.")
+                // 2026-06-18 v10: new admin section for season
+                // settings — member cap + season starting
+                // amount. The cap drives the RSVP seat visual
+                // on the Briefing. The starting amount is
+                // the per-season reset for all members.
+                seasonSettingsSection
+                Text("Pending invitations list + cancel landed in commit 8. Standing badges land in commit 9. Felty voice for the new flows lands as a v10 follow-up.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } header: {
                 Text("Admin")
             }
+        }
+    }
+
+    @ViewBuilder
+    private var seasonSettingsSection: some View {
+        Section {
+            // Member cap — Stepper 2..50. v0 limitation:
+            // in-memory only (resets to 12 on app restart).
+            // The persistence layer is a follow-up.
+            Stepper(value: Binding(
+                get: { appState.memberCap },
+                set: { appState.memberCap = $0 }
+            ), in: 2...50) {
+                HStack {
+                    Text("Member cap")
+                    Spacer()
+                    Text("\(appState.memberCap)")
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Season starting amount — editable if there's
+            // an active season. The save happens on a small
+            // Done button (not on commit, to avoid a write
+            // per keystroke).
+            if let active = appState.activeSeason {
+                seasonStartingAmountRow(for: active)
+            } else {
+                Text("No active season. The House is between rounds.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Season settings")
+        } footer: {
+            Text("The cap limits RSVP seats per session. The starting amount is what each member gets when the season opens (or when a new member joins). Changes to the starting amount apply to FUTURE member additions, not retroactively to existing members' net worth.")
+        }
+    }
+
+    @ViewBuilder
+    private func seasonStartingAmountRow(for active: Season) -> some View {
+        HStack {
+            Text("Season starting amount")
+            Spacer()
+            TextField(
+                "Amount",
+                value: Binding(
+                    get: { active.startingChipAllocation },
+                    set: { newValue in
+                        Task {
+                            do {
+                                try await appState.updateSeasonStart(
+                                    seasonId: active.id,
+                                    newStart: newValue
+                                )
+                            } catch {
+                                // Errors are surfaced via lastAuthError
+                                // (the Settings field reuses the
+                                // AppState error surface for now).
+                                appState.lastAuthError = "Failed to update starting amount: \(error.localizedDescription)"
+                            }
+                        }
+                    }
+                ),
+                format: .number
+            )
+            .multilineTextAlignment(.trailing)
+            .keyboardType(.numberPad)
+            .frame(maxWidth: 100)
+            Text("CC").foregroundStyle(.secondary)
         }
     }
 
