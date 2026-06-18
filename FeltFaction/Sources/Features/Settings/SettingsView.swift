@@ -108,6 +108,38 @@ struct SettingsView: View {
                 // on the Briefing. The starting amount is
                 // the per-season reset for all members.
                 seasonSettingsSection
+
+                // 2026-06-18 v12: admin can create a new
+                // season from the settings page. Per the
+                // user's design: "I can't see any the UI
+                // for creating a new season (for the
+                // admins) in the settings panel." The
+                // NavigationLink opens the NewSeasonView
+                // form, which writes a new row to the
+                // `seasons` table with status='pending'.
+                // After creation, the admin can use the
+                // "Set active season" picker (in
+                // seasonSettingsSection) to activate it.
+                NavigationLink {
+                    NewSeasonView()
+                } label: {
+                    Label("Create New Season", systemImage: "calendar.badge.plus")
+                }
+
+                // 2026-06-18 v12: the "House ledger" —
+                // the admin's view of every withdrawal
+                // for the active session. Per the user's
+                // design: "the admin should be able to
+                // see and amounts that all the users
+                // have withdrawn, so that we can give
+                // them the required chips to begin the
+                // session."
+                NavigationLink {
+                    WithdrawalLedgerView()
+                } label: {
+                    Label("Withdrawal Ledger", systemImage: "list.bullet.rectangle.portrait")
+                }
+
                 Text("Pending invitations list + cancel landed in commit 8. Standing badges land in commit 9. Felty voice for the new flows lands as a v10 follow-up.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)

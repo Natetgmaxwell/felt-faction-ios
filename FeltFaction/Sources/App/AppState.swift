@@ -1120,6 +1120,114 @@ final class AppState {
         }
     }
 
+    /// Load the withdrawal ledger for the active
+    /// session. Used by `WithdrawalLedgerView`
+    /// (admin-only) — per the user's v12 design:
+    /// "the admin should be able to see and
+    /// amounts that all the users have
+    /// withdrawn, so that we can give them the
+    /// required chips to begin the session."
+    ///
+    /// Returns a flat list of transactions (NOT a
+    /// per-member rollup). Each row: id,
+    /// memberName, amount, createdAt, category
+    /// ("buy_in" or "rebuy"). The admin view sorts
+    /// chronologically (earliest first) so the
+    /// admin can replay the session and dispense
+    /// the right chips to each user.
+    ///
+    /// The query joins `transactions` to `members`
+    /// (via the `member_id` foreign key) to surface
+    /// the member's name alongside the transaction.
+    /// v0 returns `[]` on error (graceful
+    /// degradation; the admin sees the empty state
+    /// in the view).
+    func loadWithdrawalLedger(eventId: UUID) async -> [WithdrawalLedgerEntry] {
+        do {
+            struct TxnWithMember: Codable {
+                let id: UUID
+                let amount: Int
+                let category: String
+                let createdAt: Date?
+                let member: LedgerMemberLite?
+            }
+            struct LedgerMemberLite: Codable {
+                let name: String
+            }
+            let txns: [TxnWithMember] = try await authService.client
+                .from("transactions")
+                .select("id, amount, category, created_at, member:members(name)")
+                .eq("event_id", value: eventId.uuidString)
+                .in("category", values: ["buy_in", "rebuy"])
+                .order("created_at", ascending: true)
+                .execute()
+                .value
+
+            return txns.compactMap { t in
+                guard let memberName = t.member?.name else { return nil }
+                return WithdrawalLedgerEntry(
+                    id: t.id,
+                    memberName: memberName,
+                    amount: abs(t.amount),
+                    createdAt: t.createdAt ?? Date(),
+                    category: t.category
+                )
+            }
+        } catch {
+            print("[AppState.loadWithdrawalLedger] failed: \(error.localizedDescription)")
+            return []
+        }
+    }
+
+    /// Create a new season. Called by `NewSeasonView`
+    /// (admin form, accessible from the Settings →
+    /// Admin section). v12 design (2026-06-18):
+    /// "I can't see any the UI for creating a new
+    /// season (for the admins) in the settings
+    /// panel."
+    ///
+    /// Inserts a row into the `seasons` table with
+    /// `status: "pending"`. The new season is then
+    /// visible in the existing "Set active season"
+    /// picker (which lists `appState.allSeasons`).
+    /// The admin must use that picker to mark the
+    /// new season as active. A v0.1 follow-up could
+    /// add a "create and activate" toggle.
+    ///
+    /// Throws on Supabase errors (RLS, missing
+    /// column, etc). The form surfaces the error
+    /// inline.
+    func createSeason(
+        number: Int,
+        name: String?,
+        lengthDays: Int,
+        startingChipAllocation: Int
+    ) async throws {
+        struct SeasonCreate: Encodable {
+            let number: Int
+            let name: String?
+            let lengthDays: Int
+            let startingChipAllocation: Int
+            let status: String
+        }
+        try await authService.client
+            .from("seasons")
+            .insert(SeasonCreate(
+                number: number,
+                name: name,
+                lengthDays: lengthDays,
+                startingChipAllocation: startingChipAllocation,
+                status: "pending"
+            ))
+            .execute()
+
+        // Reload all seasons so the existing
+        // "Set active season" picker includes the
+        // new row. The user (admin) can then
+        // activate the new season from the picker.
+        await loadAllSeasons()
+    }
+
     /// Load the most recent past sessions for the Archive
     /// tab. The v10 refactor moved the read-only history
     /// view from the old Session tab to a dedicated
