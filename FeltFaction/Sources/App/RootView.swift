@@ -60,6 +60,21 @@ private struct WelcomeView: View {
                     pendingInviteBanner
                 }
                 signInSection
+                // 2026-06-17 fix: surface auth errors inline so the
+                // user doesn't have to dig through the Xcode
+                // console to see WHY Sign in with Apple failed.
+                // Before this, appState.lastAuthError was set on
+                // auth failure (in the SiwA button's
+                // onCompletion .failure branch) but never
+                // displayed — silent-failure mode. The error
+                // string is whatever Apple/auth service returns
+                // (e.g., "The authorization attempt failed for an
+                // unknown reason." for ASAuthorizationError 1000,
+                // or AKAuthenticationError -7026 for the
+                // underlying keychain failure).
+                if let error = appState.lastAuthError {
+                    authErrorBanner(error)
+                }
                 footer
             }
             .frame(maxWidth: .infinity)
@@ -173,6 +188,54 @@ private struct WelcomeView: View {
             .disabled(appState.isSigningIn)
             .accessibilityHint("Sign in with your Google account")
         }
+    }
+
+    // MARK: - Auth error banner (NEW 2026-06-17)
+
+    /// Inline error display for failed auth attempts. The
+    /// error text is whatever the auth service set on
+    /// `appState.lastAuthError` — for Sign in with Apple
+    /// failures, that's typically the
+    /// `ASAuthorizationError.localizedDescription` (e.g.,
+    /// "The authorization attempt failed for an unknown
+    /// reason." for code 1000) or the underlying Apple
+    /// Keychain error (e.g., AKAuthenticationError -7026).
+    /// The banner includes a dismiss affordance so the user
+    /// can clear the error and try again.
+    @ViewBuilder
+    private func authErrorBanner(_ error: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Sign in failed")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                Text(error)
+                    .font(.caption2)
+                    .foregroundStyle(.red.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button {
+                appState.lastAuthError = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.red.opacity(0.6))
+            }
+            .accessibilityLabel("Dismiss error")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(.red.opacity(0.08))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(.red.opacity(0.4), lineWidth: 1)
+                )
+        )
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Footer
