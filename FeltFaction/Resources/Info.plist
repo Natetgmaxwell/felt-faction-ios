@@ -54,6 +54,21 @@
     <key>UIUserInterfaceStyle</key>
     <string>Dark</string>
 
+    <!-- 2026-06-18 fix: camera permission description.
+         Without NSCameraUsageDescription, iOS silently
+         denies camera access — the .sheet for the
+         camera UIImagePickerController presents but
+         the camera itself never appears (the picker
+         shows a black screen or a "no permission"
+         state). The user-reported symptom: "the camera
+         to cash out is having some issues and is not
+         opening" — this is the cause. Apple requires
+         the description string at first camera access;
+         the app crashes without it on a real device
+         and is silently denied on the simulator. -->
+    <key>NSCameraUsageDescription</key>
+    <string>Felt Faction needs the camera so you can photograph your end-of-night chip stack for the live settlement.</string>
+
     <!-- Supabase credentials (anon key, safe to ship) -->
     <key>SUPABASE_URL</key>
     <string>https://kbcolzlyevzmlgtjthqq.supabase.co</string>
@@ -64,6 +79,12 @@
     <key>com.apple.developer.associated-domains</key>
     <array>
         <string>applinks:feltfaction.app</string>
+    </array>
+
+    <!-- Push notifications (configured in 1.6) -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>remote-notification</string>
     </array>
 
     <!-- URL scheme (so Universal Links work as fallbacks if the
