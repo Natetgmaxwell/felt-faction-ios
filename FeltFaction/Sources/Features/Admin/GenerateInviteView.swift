@@ -12,6 +12,13 @@ struct GenerateInviteView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel = AdminInviteViewModel()
     @State private var showShareSheet = false
+    // 2026-06-18 v10: pending invites list + cancel. The
+    // admin sees a list of all unused, unexpired invite
+    // codes (not filtered to the current admin) and can
+    // cancel any of them.
+    @State private var pendingInvites: [Invite] = []
+    @State private var isLoadingPending = true
+    @State private var cancellingInviteId: UUID?
 
     var body: some View {
         Form {
@@ -104,6 +111,8 @@ struct GenerateInviteView: View {
                     Text("Generated")
                 }
             }
+
+            pendingInvitesSection
         }
         .navigationTitle("Invite Member")
         .navigationBarTitleDisplayMode(.inline)
@@ -113,6 +122,85 @@ struct GenerateInviteView: View {
                 ShareSheet(items: [msg, URL(string: url)!])
             }
         }
+        .task {
+            await refreshPendingInvites()
+        }
+        .refreshable {
+            await refreshPendingInvites()
+        }
+    }
+
+    @ViewBuilder
+    private var pendingInvitesSection: some View {
+        Section {
+            if isLoadingPending && pendingInvites.isEmpty {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Loading pending invites…")
+                        .foregroundStyle(.secondary)
+                }
+            } else if pendingInvites.isEmpty {
+                Text("No pending invites. The House is patient.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(pendingInvites) { invite in
+                    pendingInviteRow(invite)
+                }
+            }
+        } header: {
+            Text("Pending invitations")
+        } footer: {
+            Text("Codes that have been generated but not yet claimed. Cancel a code to invalidate it (the recipient's link will reject).")
+        }
+    }
+
+    @ViewBuilder
+    private func pendingInviteRow(_ invite: Invite) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(invite.code)
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(.gold)
+            HStack(spacing: 8) {
+                if let created = invite.createdAt {
+                    Label(created.formatted(.relative(presentation: .named)),
+                          systemImage: "clock")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if let expires = invite.expiresAt {
+                    Label("expires \(expires.formatted(.relative(presentation: .named)))",
+                          systemImage: "hourglass")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Button(role: .destructive) {
+                Task {
+                    cancellingInviteId = invite.id
+                    await appState.cancelInvite(inviteId: invite.id)
+                    await refreshPendingInvites()
+                    cancellingInviteId = nil
+                }
+            } label: {
+                if cancellingInviteId == invite.id {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Cancelling…")
+                    }
+                } else {
+                    Label("Cancel", systemImage: "xmark.circle")
+                }
+            }
+            .disabled(cancellingInviteId != nil)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func refreshPendingInvites() async {
+        isLoadingPending = true
+        pendingInvites = await appState.loadPendingInvites()
+        isLoadingPending = false
     }
 }
 

@@ -300,6 +300,61 @@ final class AppState {
         }
     }
 
+    // MARK: - Pending invites (admin, v10)
+
+    /// Load the pending (unused, unexpired) invite codes
+    /// for the admin's "manage" view. The list is global
+    /// (not filtered to the current admin) because the
+    /// admin needs to see the full picture of who's been
+    /// invited but hasn't joined yet.
+    ///
+    /// Per the v10 design (2026-06-18): "the admins should
+    /// also be able to see the pending inviations on the
+    /// invite screen. along with having the ability to
+    /// cancel invitations."
+    func loadPendingInvites() async -> [Invite] {
+        do {
+            let invites: [Invite] = try await authService.client
+                .from("felty_invite_codes")
+                .select()
+                .is("used_at", value: "null")
+                .or("expires_at.is.null,expires_at.gt.now()")
+                .order("created_at", ascending: false)
+                .limit(50)
+                .execute()
+                .value
+            return invites
+        } catch {
+            print("[AppState.loadPendingInvites] failed: \(error.localizedDescription)")
+            return []
+        }
+    }
+
+    /// Cancel an invite. Deletes the row from
+    /// `felty_invite_codes`. The user explicitly said
+    /// "have the ability to cancel invitations."
+    ///
+    /// **Note on audit trail:** DELETE loses the audit
+    /// trail (who cancelled what, when). If the user
+    /// wants a real audit, the v10 follow-up is to add
+    /// a `cancelled_at` column + a `cancelled_by` column
+    /// and soft-delete instead. For v0, DELETE is the
+    /// simplest semantic and matches the user's literal
+    /// ask. If the production schema requires
+    /// soft-delete (e.g., for compliance), this method
+    /// would need to update instead of delete.
+    func cancelInvite(inviteId: UUID) async {
+        do {
+            try await authService.client
+                .from("felty_invite_codes")
+                .delete()
+                .eq("id", value: inviteId.uuidString)
+                .execute()
+        } catch {
+            print("[AppState.cancelInvite] failed: \(error.localizedDescription)")
+        }
+    }
+
     // MARK: - Archive (past sessions)
 
     /// Load the most recent past sessions for the Archive
