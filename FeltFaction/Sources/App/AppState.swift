@@ -903,6 +903,163 @@ final class AppState {
         }
     }
 
+    /// 2026-06-18 v13: the admin remove-claim
+    /// action. Called by the BriefingView's
+    /// attendeesSection confirmation dialog
+    /// (admin-only). Per the user's v13 design:
+    /// "the admins should be able to remove
+    /// peoples claims on seats. additionally,
+    /// if the admin removes a member after the
+    /// meeting of the felt faction has
+    /// comsensed, it means they are a no show
+    /// and should be punished according to the
+    /// rules."
+    ///
+    /// Two paths based on the session state:
+    ///   1. **Active session** (the user said
+    ///      "after the meeting has comsensed"):
+    ///      the member is a NO-SHOW. The
+    ///      season's no_show_tax is deducted
+    ///      from the member's netWorth, a
+    ///      'no_show_tax' transaction is
+    ///      written, and the attendance status
+    ///      is updated to 'no_show'.
+    ///   2. **Non-active session** (the user
+    ///      hasn't shown up yet, but admin
+    ///      wants to clear the seat): the
+    ///      attendance row is marked as
+    ///      'withdrawn' (no tax — pre-session
+    ///      cancellations are free).
+    ///
+    /// The season's no_show_tax is read from
+    /// `seasons.no_show_tax` (a fixed amount
+    /// per the user's design: "the no show
+    /// tax is a fixed amount set for the
+    /// season"). The Season model has the
+    /// field as `noShowTax: Int` (the v1
+    /// plan's House Rule #3 default is 200
+    /// CC).
+    ///
+    /// Throws on Supabase errors. The
+    /// briefing's `load()` is called by the
+    /// caller after the action returns, so
+    /// the UI reflects the new state.
+    func adminCancelRSVP(
+        eventId: UUID,
+        memberId: UUID,
+        isNoShowRemoval: Bool
+    ) async throws {
+        // 1. Compute the no-show tax. Read
+        // the active season's no_show_tax
+        // only if this is a no-show removal
+        // (i.e., the session has started).
+        // The Season model has the field as
+        // a non-optional Int (the v1 plan's
+        // House Rule #3 default is 200 CC).
+        // We use the in-memory
+        // appState.activeSeason.noShowTax
+        // for the read (faster + avoids
+        // a round-trip; the active season
+        // is loaded on sign-in).
+        let noShowTax: Int
+        if isNoShowRemoval {
+            noShowTax = activeSeason?.noShowTax ?? 0
+        } else {
+            noShowTax = 0
+        }
+
+        // 2. Apply the no-show tax. Two
+        // writes: UPDATE members.net_worth
+        // (subtract the tax) + INSERT a
+        // 'no_show_tax' transaction. The
+        // writes are not atomic — a v0.1
+        // follow-up could move to a single
+        // RPC + a Postgres trigger. For v0
+        // the two-write pattern matches the
+        // v12 withdrawCredits flow.
+        if isNoShowRemoval, noShowTax > 0 {
+            // Read the current netWorth.
+            struct MemberLite: Codable {
+                let netWorth: Int?
+            }
+            let member: MemberLite = try await authService.client
+                .from("members")
+                .select("netWorth")
+                .eq("id", value: memberId.uuidString)
+                .single()
+                .execute()
+                .value
+            let currentNetWorth = member.netWorth ?? 0
+
+            // Deduct the tax.
+            struct NetWorthUpdate: Encodable {
+                let netWorth: Int
+                enum CodingKeys: String, CodingKey {
+                    case netWorth = "net_worth"
+                }
+            }
+            try await authService.client
+                .from("members")
+                .update(NetWorthUpdate(netWorth: currentNetWorth - noShowTax))
+                .eq("id", value: memberId.uuidString)
+                .execute()
+
+            // Write a no_show_tax transaction
+            // (the row in `transactions` is
+            // what the standings view reads
+            // for the "fees paid" stat).
+            struct TxnCreate: Encodable {
+                let memberId: UUID
+                let eventId: UUID
+                let amount: Int
+                let category: String
+                enum CodingKeys: String, CodingKey {
+                    case amount, category
+                    case memberId = "member_id"
+                    case eventId = "event_id"
+                }
+            }
+            try await authService.client
+                .from("transactions")
+                .insert(TxnCreate(
+                    memberId: memberId,
+                    eventId: eventId,
+                    amount: -noShowTax,
+                    category: "no_show_tax"
+                ))
+                .execute()
+        }
+
+        // 3. Update the attendance status.
+        // 'no_show' for active-session
+        // removals, 'withdrawn' for
+        // pre-session removals. The status
+        // string matches the
+        // event_attendance.status column
+        // (per the v1 plan + the v10
+        // EventAttendance.Status enum's
+        // noShow + withdrawn cases).
+        let newStatus = isNoShowRemoval ? "no_show" : "withdrawn"
+        struct AttendanceStatusUpdate: Encodable {
+            let status: String
+        }
+        try await authService.client
+            .from("event_attendance")
+            .update(AttendanceStatusUpdate(status: newStatus))
+            .eq("event_id", value: eventId.uuidString)
+            .eq("member_id", value: memberId.uuidString)
+            .execute()
+
+        // 4. Refresh the current member to
+        // reflect the new netWorth (if
+        // applicable). The standings view
+        // will also refresh on its next
+        // pull.
+        if isNoShowRemoval {
+            await refreshCurrentMember()
+        }
+    }
+
     /// Withdraw credits from the user's netWorth
     /// for the active session. v12 design (2026-06-18):
     /// "users can withdrawn more credits from there

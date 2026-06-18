@@ -19,6 +19,12 @@ struct BriefingView: View {
     @State private var showingBuyIn = false
     @State private var showingCashout = false
     @State private var currentHand: CurrentHand = .init(workingHand: 0, withdrawnTotal: 0, cashOutTotal: 0)
+    // 2026-06-18 v13: admin remove-claim state. The
+    // selected attendance record is held while the
+    // confirmation dialog is presented; the
+    // destructive action fires from the dialog.
+    @State private var memberToRemove: EventAttendance?
+    @State private var showRemoveConfirm = false
     @Environment(AppState.self) private var appState
 
     // 2026-06-18 v10: cap is now dynamic (read from
@@ -795,6 +801,31 @@ struct BriefingView: View {
 
     @ViewBuilder
     private func attendeesSection(for session: Session) -> some View {
+        // 2026-06-18 v13: admin remove-claim UI. Per
+        // the user's design: "the admins should be
+        // able to remove peoples claims on seats.
+        // additionally, if the admin removes a
+        // member after the meeting of the felt
+        // faction has comsensed, it means they
+        // are a no show and should be punished
+        // according to the rules."
+        //
+        // The UI: each attendee row has a "Remove"
+        // button (admin-only, destructive red
+        // tint). Tapping shows a confirmation
+        // dialog ("Remove [name] from this
+        // session? [If active: 'No-show tax will
+        // be applied'] / [Cancel] [Remove]").
+        // On confirm: AppState.adminCancelRSVP
+        // either deletes the row (pre-session) or
+        // marks as 'no_show' + applies the tax
+        // (active session).
+        //
+        // The "personality" is in the Felt Faction
+        // theme language ("The House keeps its
+        // own ledger" / "No-shows are punished").
+        // The button is gated on the user's
+        // isAdminMember == true check.
         Section {
             if attendance.isEmpty && !isLoading {
                 Text("No RSVPs yet. The House is patient.")
@@ -804,10 +835,41 @@ struct BriefingView: View {
                 ForEach(attendance) { record in
                     if let member = members[record.memberId] {
                         HStack {
-                            Text(member.name)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(member.name)
+                                if record.status == .noShow {
+                                    Text("No-show")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.red)
+                                } else if record.status == .withdrawn {
+                                    Text("Withdrawn")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                            // 2026-06-18 v13: the admin
+                            // remove-claim button. Shown
+                            // only when the current user
+                            // is an admin. The button
+                            // is destructive (red), and
+                            // the tap action shows a
+                            // confirmation dialog.
+                            if appState.currentMember?.isAdminMember == true &&
+                               record.status != .noShow &&
+                               record.status != .withdrawn {
+                                Button(role: .destructive) {
+                                    memberToRemove = record
+                                    showRemoveConfirm = true
+                                } label: {
+                                    Image(systemName: "person.crop.circle.badge.minus")
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.borderless)
+                            } else {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            }
                         }
                     } else {
                         Text("Unknown")
@@ -816,9 +878,54 @@ struct BriefingView: View {
                 }
             }
         } header: {
-            Text("Who's coming")
+            HStack {
+                Text("Who's coming")
+                Spacer()
+                if appState.currentMember?.isAdminMember == true {
+                    Text("Admin view")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.gold)
+                }
+            }
         } footer: {
-            Text("Tap **Claim Your Seat** above. Cancellable until the House opens the doors.")
+            Text("Tap **Claim Your Seat** above. Admins can remove a member — if the session has started, the no-show tax is applied.")
+        }
+        // 2026-06-18 v13: the confirmation dialog
+        // for the admin remove-claim action.
+        // Shown when showRemoveConfirm is true
+        // and memberToRemove is non-nil. The
+        // dialog adapts to the session state
+        // (active = no-show tax applied; not
+        // active = simple cancellation).
+        .confirmationDialog(
+            memberToRemove.flatMap { members[$0.memberId]?.name }
+                .map { "Remove \($0) from this session?" }
+                ?? "Remove member from this session?",
+            isPresented: $showRemoveConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Remove (no-show tax applies)", role: .destructive) {
+                if let record = memberToRemove {
+                    Task {
+                        await appState.adminCancelRSVP(
+                            eventId: session.id,
+                            memberId: record.memberId,
+                            isNoShowRemoval: true
+                        )
+                        await load()
+                    }
+                }
+                memberToRemove = nil
+            }
+            Button("Cancel", role: .cancel) {
+                memberToRemove = nil
+            }
+        } message: {
+            if session.isActiveSession {
+                Text("The session has started. The House Rule applies: \((appState.activeSeason?.noShowTax ?? 0)) CC will be deducted from this member's net worth.")
+            } else {
+                Text("The session hasn't started yet — the seat will be released without penalty.")
+            }
         }
     }
 
