@@ -267,6 +267,39 @@ final class AppState {
         }
     }
 
+    /// Check if a member is currently RSVP'd to an event.
+    /// Returns true iff a row exists in `event_attendance`
+    /// with `event_id = X AND member_id = Y AND status IN
+    /// ('confirmed', 'checked_in')`.
+    ///
+    /// Used by `BuyInView` for the view-level RSVP gate
+    /// (per the v10 design: "the buy in option should be
+    /// avaliable until the user has rsvp'd"). The Briefing
+    /// tab also has a button-level gate, but the view-level
+    /// check is the durable enforcement — even if a stale
+    /// Briefing re-enables the button somehow, the BuyInView
+    /// itself will refuse the write.
+    func isRSVPd(eventId: UUID, memberId: UUID) async -> Bool {
+        do {
+            struct AttendanceCheck: Codable {
+                let id: UUID
+            }
+            let rows: [AttendanceCheck] = try await authService.client
+                .from("event_attendance")
+                .select("id")
+                .eq("event_id", value: eventId.uuidString)
+                .eq("member_id", value: memberId.uuidString)
+                .in("status", values: ["confirmed", "checked_in"])
+                .limit(1)
+                .execute()
+                .value
+            return !rows.isEmpty
+        } catch {
+            print("[AppState.isRSVPd] failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     // MARK: - Archive (past sessions)
 
     /// Load the most recent past sessions for the Archive

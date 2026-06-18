@@ -16,6 +16,8 @@ struct BriefingView: View {
     @State private var attendance: [EventAttendance] = []
     @State private var members: [UUID: Member] = [:]
     @State private var isLoading = false
+    @State private var showingBuyIn = false
+    @State private var showingCashout = false
     @Environment(AppState.self) private var appState
 
     // 2026-06-18 v0: hardcoded member cap. The Settings →
@@ -71,6 +73,7 @@ struct BriefingView: View {
                 if let session = session {
                     attendeesSection(for: session)
                     rsvpSection(for: session)
+                    actionsSection(for: session)
                 }
             }
             .listStyle(.insetGrouped)
@@ -81,6 +84,20 @@ struct BriefingView: View {
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .task { await load() }
+            .sheet(isPresented: $showingBuyIn) {
+                if let member = appState.currentMember {
+                    NavigationStack {
+                        BuyInView(member: member, session: session, appState: appState)
+                    }
+                }
+            }
+            .sheet(isPresented: $showingCashout) {
+                if let member = appState.currentMember {
+                    NavigationStack {
+                        CashoutView(member: member, session: session)
+                    }
+                }
+            }
         }
         .tint(.gold)
     }
@@ -148,6 +165,55 @@ struct BriefingView: View {
             Text("Claim your seat")
         } footer: {
             Text("The table is capped at \(maxAttendees). Gold seats are taken; grey seats are open.")
+        }
+    }
+
+    @ViewBuilder
+    private func actionsSection(for session: Session) -> some View {
+        // The action surface — Buy-in and Cash-out. Per the
+        // v10 design, the Briefing is the action hub; the
+        // Session tab is now the Archive (read-only history).
+        //
+        // Buy-in gate: enabled only after RSVP'd. The
+        // button-level check mirrors the BuyInView's
+        // view-level check (commit 5/6 of the v10 batch).
+        // Cash-out gate: enabled only after the session has
+        // started (status = .active), unless the user is an
+        // admin (the user explicitly said "unless the user
+        // is an admin, because they need to test").
+        let isRSVPd = attendance.contains { record in
+            record.eventId == session.id &&
+            record.memberId == appState.currentMember?.id &&
+            (record.status == .confirmed || record.status == .checkedIn)
+        }
+        let isSessionStarted = session.status == .active
+        let isAdmin = appState.currentMember?.isAdminMember == true
+        let canCashOut = isSessionStarted || isAdmin
+
+        Section {
+            Button {
+                showingBuyIn = true
+            } label: {
+                Label("Buy In", systemImage: "arrow.up.circle.fill")
+            }
+            .disabled(!isRSVPd)
+
+            Button {
+                showingCashout = true
+            } label: {
+                Label("Cash Out", systemImage: "arrow.down.circle.fill")
+            }
+            .disabled(!canCashOut)
+        } header: {
+            Text("Actions")
+        } footer: {
+            if !isRSVPd {
+                Text("RSVP above to unlock Buy-In. Cash-Out unlocks when the session starts. Admins can test now.")
+            } else if !canCashOut {
+                Text("Cash-Out unlocks when the session starts. Admins can test now.")
+            } else {
+                Text("Buy-In deducts from net worth, adds to working hand. Cash-Out is the end-of-night stack photo.")
+            }
         }
     }
 

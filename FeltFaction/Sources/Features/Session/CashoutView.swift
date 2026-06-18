@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 import UIKit
 
 /// The cashout view. Members photo their end-of-night chip stack;
@@ -11,7 +10,6 @@ import UIKit
 struct CashoutView: View {
     @Environment(AppState.self) private var appState
     @State private var viewModel: SessionViewModel
-    @State private var selectedItem: PhotosPickerItem?
     @State private var capturedImage: UIImage?
     @State private var showCamera = false
     @Environment(\.dismiss) private var dismiss
@@ -51,13 +49,6 @@ struct CashoutView: View {
             }
 
             Section {
-                PhotosPicker(
-                    selection: $selectedItem,
-                    matching: .images,
-                    photoLibrary: .shared()
-                ) {
-                    Label("Choose from Library", systemImage: "photo.on.rectangle")
-                }
                 Button {
                     showCamera = true
                 } label: {
@@ -65,6 +56,8 @@ struct CashoutView: View {
                 }
             } header: {
                 Text("Capture")
+            } footer: {
+                Text("Live camera only — pick a fresh photo each time. Center the stack in the frame, make sure all chips are visible, and avoid shadows on the chip faces. The House counts.")
             }
 
             if let error = viewModel.lastError {
@@ -138,14 +131,6 @@ struct CashoutView: View {
         }
         .navigationTitle("Cash Out")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: selectedItem) { _, newItem in
-            Task {
-                if let newItem, let data = try? await newItem.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
-                    self.capturedImage = image
-                }
-            }
-        }
         .sheet(isPresented: $showCamera) {
             ImagePicker(sourceType: .camera) { image in
                 self.capturedImage = image
