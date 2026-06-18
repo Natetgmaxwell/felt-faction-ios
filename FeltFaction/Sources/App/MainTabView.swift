@@ -34,13 +34,6 @@ struct MainTabView: View {
 
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gear") }
-
-            if role == .admin {
-                NavigationStack {
-                    GenerateInviteView()
-                }
-                .tabItem { Label("Invite", systemImage: "person.badge.plus") }
-            }
         }
         .tint(.gold)
         .preferredColorScheme(.dark)
