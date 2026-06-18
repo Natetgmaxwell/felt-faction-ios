@@ -964,11 +964,24 @@ final class AppState {
         // surface). The new transaction is debited
         // from netWorth (the members.net_worth
         // column) and added to the working hand.
+        // 2026-06-18 v13 build fix: explicit
+        // CodingKeys to map the Swift camelCase
+        // properties to the database snake_case
+        // column names (member_id, event_id).
+        // Same bug as the v12 createSeason:
+        // sending camelCase keys to snake_case
+        // columns fails the PostgREST schema
+        // cache check.
         struct TxnCreate: Encodable {
             let memberId: UUID
             let eventId: UUID
             let amount: Int
             let category: String
+            enum CodingKeys: String, CodingKey {
+                case amount, category
+                case memberId = "member_id"
+                case eventId = "event_id"
+            }
         }
         try await authService.client
             .from("transactions")
@@ -986,8 +999,14 @@ final class AppState {
         // trigger for atomicity, but for v0 the
         // two-write pattern matches the v0 buy-in
         // flow.)
+        // 2026-06-18 v13 build fix: explicit
+        // CodingKeys (netWorth → net_worth). Same
+        // bug as the createSeason fix.
         struct NetWorthUpdate: Encodable {
             let netWorth: Int
+            enum CodingKeys: String, CodingKey {
+                case netWorth = "net_worth"
+            }
         }
         try await authService.client
             .from("members")
@@ -1203,12 +1222,38 @@ final class AppState {
         lengthDays: Int,
         startingChipAllocation: Int
     ) async throws {
+        // 2026-06-18 v13 build fix: the inline struct
+        // sends `lengthDays` (camelCase) and
+        // `startingChipAllocation` (camelCase) to the
+        // Supabase API, but the actual database columns
+        // are `length_days` and `starting_chip_allocation`
+        // (snake_case — per the v1 plan's schema).
+        // The error reported by the user on 2026-06-18:
+        //
+        //   "Could not find the 'lengthDays' column
+        //    of 'seasons' in the schema cache"
+        //
+        // PostgREST validates INSERT payloads against
+        // the schema cache. When the request payload
+        // has a key that doesn't match any column in
+        // the cached schema, PostgREST returns this
+        // error. The fix: explicit CodingKeys that
+        // map the Swift camelCase properties to the
+        // database snake_case column names. Same
+        // pattern as the Season model's CodingKeys
+        // (which maps lengthDays → length_days for
+        // decoding).
         struct SeasonCreate: Encodable {
             let number: Int
             let name: String?
             let lengthDays: Int
             let startingChipAllocation: Int
             let status: String
+            enum CodingKeys: String, CodingKey {
+                case number, name, status
+                case lengthDays = "length_days"
+                case startingChipAllocation = "starting_chip_allocation"
+            }
         }
         try await authService.client
             .from("seasons")
