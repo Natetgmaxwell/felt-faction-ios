@@ -415,16 +415,25 @@ final class AppState {
     /// cancel invitations."
     func loadPendingInvites() async -> [Invite] {
         do {
-            let invites: [Invite] = try await authService.client
+            // 2026-06-18 fix (was: v10 batch introduced a
+            // .is("used_at", value: "null") call that
+            // doesn't compile on supabase-swift v2 — the
+            // v2 .is() overload only accepts Bool?, not
+            // String "null"). Filter the "is null" / "is
+            // expired" checks in Swift instead of SQL.
+            // 50 rows is small; the client-side filter
+            // cost is negligible.
+            let allInvites: [Invite] = try await authService.client
                 .from("felty_invite_codes")
                 .select()
-                .is("used_at", value: "null")
-                .or("expires_at.is.null,expires_at.gt.now()")
                 .order("created_at", ascending: false)
                 .limit(50)
                 .execute()
                 .value
-            return invites
+            return allInvites.filter { invite in
+                invite.usedAt == nil
+                && (invite.expiresAt == nil || invite.expiresAt! > Date())
+            }
         } catch {
             print("[AppState.loadPendingInvites] failed: \(error.localizedDescription)")
             return []
@@ -561,7 +570,8 @@ final class AppState {
         // is already sorted by net worth, so the top
         // is the front-runner.
         do {
-            let allMembers = try await AppState.adminService.listMembers()
+            let adminService = AdminService(client: authService.client)
+            let allMembers = try await adminService.listMembers()
             if let top = allMembers.max(by: { ($0.netWorth ?? 0) < ($1.netWorth ?? 0) }) {
                 result[.whale] = AwardFrontRunner(
                     awardType: .whale,
@@ -593,7 +603,8 @@ final class AppState {
             }
             if let (topId, count) = counts.max(by: { $0.value < $1.value }) {
                 // Look up the member's name
-                let members = try await AppState.adminService.listMembers()
+                let adminService = AdminService(client: authService.client)
+                let members = try await adminService.listMembers()
                 if let member = members.first(where: { $0.id == topId }) {
                     result[.veteran] = AwardFrontRunner(
                         awardType: .veteran,
@@ -634,7 +645,8 @@ final class AppState {
                 totals[row.member_id, default: 0] += row.accrued_interest
             }
             if let (topId, totalInterest) = totals.max(by: { $0.value < $1.value }) {
-                let members = try await AppState.adminService.listMembers()
+                let adminService = AdminService(client: authService.client)
+                let members = try await adminService.listMembers()
                 if let member = members.first(where: { $0.id == topId }) {
                     result[.phoenix] = AwardFrontRunner(
                         awardType: .phoenix,
@@ -676,7 +688,8 @@ final class AppState {
                 totals[row.member_id, default: 0] += outstanding
             }
             if let (topId, debt) = totals.max(by: { $0.value < $1.value }) {
-                let members = try await AppState.adminService.listMembers()
+                let adminService = AdminService(client: authService.client)
+                let members = try await adminService.listMembers()
                 if let member = members.first(where: { $0.id == topId }) {
                     result[.drowning] = AwardFrontRunner(
                         awardType: .drowning,
@@ -715,20 +728,23 @@ final class AppState {
     /// admin-triggered Edge Function or a SQL trigger
     /// on season close). The iOS app only reads. If
     /// the table is empty (no season has ended yet),
-    /// the hall-of-fame section shows "No permanent
-    /// awards yet. The House remembers."
     func loadAwardHistory() async -> [PermanentAward] {
         do {
-            // Get the season_awards rows, newest first
-            let awards: [SeasonAward] = try await authService.client
+            // Get the season_awards rows, newest first.
+            // The .select() must pass the explicit columns
+            // (was: .select() with no args, which returns
+            // PostgrestResponse<Void> — the wrong type).
+            // The .value on the response is auto-decoded
+            // to the array of [SeasonAward] (the
+            // supabase-swift client infers from the type
+            // annotation).
+            let decoded: [SeasonAward] = try await authService.client
                 .from("season_awards")
-                .select()
+                .select("id, season_id, member_id, award_type, value, context, awarded_at")
                 .order("awarded_at", ascending: false)
                 .limit(20)
                 .execute()
-            guard let decoded: [SeasonAward] = try awards.value as? [SeasonAward] else {
-                return []
-            }
+                .value
 
             // For each award, look up the season + member
             // names. N+1 queries (one per award) is the

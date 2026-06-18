@@ -7,7 +7,6 @@ import Supabase
 /// recent session history. This is the main member-facing
 /// "how am I doing" screen.
 @Observable
-@Observable
 final class StandingsViewModel {
     // MARK: - Loaded data
 
