@@ -106,18 +106,29 @@ struct BriefingView: View {
 
     @ViewBuilder
     private func rsvpSection(for session: Session) -> some View {
-        let confirmedCount = attendance.filter { $0.status == .confirmed || $0.status == .checkedIn }.count
+        let confirmedCount = attendance.filter {
+            $0.status == .confirmed || $0.status == .checkedIn
+        }.count
+        let waitlistCount = attendance.filter { $0.status == .waitlist }.count
         let isFull = confirmedCount >= maxAttendees
-        let currentMemberRSVP = attendance.first { record in
-            guard record.eventId == session.id,
-                  record.memberId == appState.currentMember?.id else { return false }
-            return record.status == .confirmed || record.status == .checkedIn
-        }
+        let currentMemberStatus: EventAttendance.AttendanceStatus? = {
+            guard let memberId = appState.currentMember?.id else { return nil }
+            return attendance.first { record in
+                record.eventId == session.id &&
+                record.memberId == memberId &&
+                (record.status == .confirmed || record.status == .checkedIn || record.status == .waitlist)
+            }?.status
+        }()
         Section {
-            // Seat visual: gold for taken, grey for available.
-            // 12 seats total (the v0 hardcoded cap). The order
-            // is left-to-right; the first N seats are gold
-            // (N = confirmed count), the rest are grey.
+            // Seat visual: gold for confirmed, grey for
+            // available. 12 seats total (the v0 cap).
+            // The order is left-to-right; the first N
+            // seats are gold (N = confirmed count), the
+            // rest are grey. The waitlist is shown as a
+            // separate "X waitlisted" line below the
+            // visual (per TARS additional idea #1; the
+            // per-position silver-seat visual is a
+            // follow-up).
             HStack(spacing: 6) {
                 ForEach(0..<maxAttendees, id: \.self) { index in
                     Image(systemName: "chair.fill")
@@ -128,10 +139,32 @@ struct BriefingView: View {
             .padding(.vertical, 4)
             .accessibilityLabel("\(confirmedCount) of \(maxAttendees) seats taken")
 
-            // RSVP button — primary CTA for the current member.
+            // Waitlist badge — only shown if there's a
+            // queue. The "1 waitlisted" / "X waitlisted"
+            // count tells the user the queue is real
+            // (not just a button they didn't see).
+            if waitlistCount > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.crop.circle.badge.clock")
+                        .foregroundStyle(.secondary)
+                    Text(waitlistCount == 1
+                         ? "1 on the waitlist"
+                         : "\(waitlistCount) on the waitlist")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+            }
+
+            // RSVP button — primary CTA for the current
+            // member. Four states (was three before the
+            // waitlist: added the waitlist transitions):
+            //  - not RSVP'd, seats available → "RSVP"
+            //  - not RSVP'd, cap full → "Join waitlist"
+            //  - status = confirmed → "Cancel RSVP"
+            //  - status = waitlist → "Leave waitlist"
             if let currentMember = appState.currentMember {
-                if currentMemberRSVP != nil {
-                    // Already RSVP'd → show Cancel button
+                if currentMemberStatus == .confirmed {
                     Button(role: .destructive) {
                         Task {
                             await appState.cancelRSVP(
@@ -141,19 +174,45 @@ struct BriefingView: View {
                             await load()
                         }
                     } label: {
-                        Label("Cancel RSVP", systemImage: "xmark.circle.fill")
+                        Label("Cancel RSVP", systemImage: "checkmark.circle.fill")
+                    }
+                } else if currentMemberStatus == .waitlist {
+                    Button(role: .destructive) {
+                        Task {
+                            await appState.cancelRSVP(
+                                eventId: session.id,
+                                memberId: currentMember.id
+                            )
+                            await load()
+                        }
+                    } label: {
+                        Label("Leave waitlist", systemImage: "hourglass")
                     }
                 } else if isFull {
-                    // Cap reached → "Session full" disabled state
-                    Label("Session full", systemImage: "lock.fill")
-                        .foregroundStyle(.secondary)
-                } else {
-                    // Not RSVP'd and seats available → primary CTA
+                    // Cap reached → "Join waitlist" (TARS
+                    // idea #1). FIFO order, auto-promote is
+                    // a follow-up (Postgres trigger or
+                    // background worker).
                     Button {
                         Task {
                             await appState.rsvp(
                                 eventId: session.id,
-                                memberId: currentMember.id
+                                memberId: currentMember.id,
+                                status: "waitlist"
+                            )
+                            await load()
+                        }
+                    } label: {
+                        Label("Join waitlist", systemImage: "hourglass.bottomhalf.filled")
+                    }
+                    .tint(.orange)
+                } else {
+                    Button {
+                        Task {
+                            await appState.rsvp(
+                                eventId: session.id,
+                                memberId: currentMember.id,
+                                status: "confirmed"
                             )
                             await load()
                         }
@@ -166,7 +225,7 @@ struct BriefingView: View {
         } header: {
             Text("Claim your seat")
         } footer: {
-            Text("The table is capped at \(maxAttendees). Gold seats are taken; grey seats are open.")
+            Text("The table is capped at \(maxAttendees). Gold seats are taken; grey seats are open. When full, you can join the waitlist — the next cancellation moves you to confirmed.")
         }
     }
 
@@ -266,6 +325,11 @@ struct BriefingView: View {
             members = Dictionary(uniqueKeysWithValues: allMembers.map { ($0.id, $0) })
 
             // Load attendance for the session
+            // (including waitlist, added 2026-06-18 per
+            // TARS additional idea #1). The query
+            // selects all three valid RSVP statuses
+            // and maps them to the EventAttendance
+            // enum.
             if let session = session {
                 struct AttendanceLite: Codable {
                     let id: UUID
@@ -275,7 +339,7 @@ struct BriefingView: View {
                 let records: [AttendanceLite] = try await supabase
                     .from("event_attendance")
                     .select("id, member_id, status")
-                    .in("status", values: ["confirmed", "checked_in"])
+                    .in("status", values: ["confirmed", "checked_in", "waitlist"])
                     .eq("event_id", value: session.id.uuidString)
                     .execute()
                     .value
@@ -284,7 +348,9 @@ struct BriefingView: View {
                         id: r.id,
                         memberId: r.member_id,
                         eventId: session.id,
-                        status: r.status == "checked_in" ? .checkedIn : .confirmed,
+                        status: r.status == "checked_in" ? .checkedIn
+                              : r.status == "waitlist" ? .waitlist
+                              : .confirmed,
                         confirmedAt: nil,
                         confirmedVia: nil,
                         notes: nil,

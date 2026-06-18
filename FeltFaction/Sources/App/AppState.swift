@@ -249,13 +249,23 @@ final class AppState {
     /// is expected to have a unique constraint on
     /// `(event_id, member_id)`).
     ///
-    /// **v10 design (2026-06-18):** the RSVP button lives
-    /// on the Briefing tab. The seat visual (gold = taken,
-    /// grey = available) reflects the cap from Settings.
-    /// When the cap is full, the user can join the
-    /// waitlist (TARS's additional idea #1) — that's a
-    /// follow-up; v0 just disables the button at cap.
-    func rsvp(eventId: UUID, memberId: UUID) async {
+    /// **v10 waitlist (2026-06-18):** the `status`
+    /// parameter is the new piece. When the cap is full,
+    /// the caller (BriefingView) passes `status: "waitlist"`
+    /// and the row goes into the queue. The queue is
+    /// FIFO-ordered by `created_at` (oldest first). The
+    /// auto-promote trigger is a follow-up — for v0,
+    /// manual promotion is the operator's job (or a
+    /// future Postgres trigger).
+    ///
+    /// **v0 schema:** the existing `event_attendance.status`
+    /// is a string column, so 'waitlist' is a value-level
+    /// addition (no migration needed). The iOS code
+    /// supports 'confirmed' and 'waitlist' as the two
+    /// valid RSVP statuses. 'checked_in' is the post-
+    /// session status, set by the admin's live
+    /// settlement flow.
+    func rsvp(eventId: UUID, memberId: UUID, status: String = "confirmed") async {
         do {
             struct RSVPCreate: Codable {
                 let event_id: UUID
@@ -267,17 +277,17 @@ final class AppState {
                 .insert(RSVPCreate(
                     event_id: eventId,
                     member_id: memberId,
-                    status: "confirmed"
+                    status: status
                 ))
                 .execute()
         } catch {
             // Idempotent: the unique constraint on
             // (event_id, member_id) means a duplicate
-            // insert throws. Treat as success.
+            // insert throws. Treat as success so the
+            // button can be double-tapped safely.
             print("[AppState.rsvp] failed (likely duplicate): \(error.localizedDescription)")
         }
     }
-
     /// Cancel an RSVP. Deletes the `event_attendance` row
     /// for `(eventId, memberId)`. Idempotent: if no row
     /// exists, the delete is a no-op.
@@ -297,7 +307,16 @@ final class AppState {
     /// Check if a member is currently RSVP'd to an event.
     /// Returns true iff a row exists in `event_attendance`
     /// with `event_id = X AND member_id = Y AND status IN
-    /// ('confirmed', 'checked_in')`.
+    /// ('confirmed', 'checked_in', 'waitlist')`.
+    ///
+    /// The `'waitlist'` inclusion (added 2026-06-18) is
+    /// critical: a member on the waitlist is ALSO RSVP'd
+    /// (they've claimed a queue spot). Excluding waitlist
+    /// would let a user accidentally double-RSVP (going
+    /// from "join waitlist" to "confirm" by re-tapping).
+    /// The view distinguishes confirmed vs. waitlist by
+    /// looking at the specific status (via the attendance
+    /// array's `status` field), not by this boolean.
     ///
     /// Used by `BuyInView` for the view-level RSVP gate
     /// (per the v10 design: "the buy in option should be
@@ -316,7 +335,7 @@ final class AppState {
                 .select("id")
                 .eq("event_id", value: eventId.uuidString)
                 .eq("member_id", value: memberId.uuidString)
-                .in("status", values: ["confirmed", "checked_in"])
+                .in("status", values: ["confirmed", "checked_in", "waitlist"])
                 .limit(1)
                 .execute()
                 .value
@@ -324,6 +343,61 @@ final class AppState {
         } catch {
             print("[AppState.isRSVPd] failed: \(error.localizedDescription)")
             return false
+        }
+    }
+
+    /// Count the waitlist size for an event. Used by
+    /// the Briefing's "X waitlisted" badge (TARS
+    /// additional idea #1).
+    ///
+    /// Returns the count of `event_attendance` rows with
+    /// `event_id = X AND status = 'waitlist'`. The order
+    /// (FIFO by `created_at`) is not used for the count,
+    /// only for the per-position display (which v0
+    /// doesn't render).
+    func waitlistCount(eventId: UUID) async -> Int {
+        do {
+            struct CountRow: Codable {
+                let id: UUID
+            }
+            let rows: [CountRow] = try await authService.client
+                .from("event_attendance")
+                .select("id")
+                .eq("event_id", value: eventId.uuidString)
+                .eq("status", value: "waitlist")
+                .execute()
+                .value
+            return rows.count
+        } catch {
+            print("[AppState.waitlistCount] failed: \(error.localizedDescription)")
+            return 0
+        }
+    }
+
+    /// Check the current member's RSVP status for an
+    /// event. Returns the status string ('confirmed',
+    /// 'waitlist', or nil if not RSVP'd). The view uses
+    /// this to distinguish the three states for the RSVP
+    /// button (no row → RSVP, confirmed → Cancel, waitlist
+    /// → Leave waitlist).
+    func currentRSVPStatus(eventId: UUID, memberId: UUID) async -> String? {
+        do {
+            struct StatusRow: Codable {
+                let status: String
+            }
+            let rows: [StatusRow] = try await authService.client
+                .from("event_attendance")
+                .select("status")
+                .eq("event_id", value: eventId.uuidString)
+                .eq("member_id", value: memberId.uuidString)
+                .in("status", values: ["confirmed", "checked_in", "waitlist"])
+                .limit(1)
+                .execute()
+                .value
+            return rows.first?.status
+        } catch {
+            print("[AppState.currentRSVPStatus] failed: \(error.localizedDescription)")
+            return nil
         }
     }
 

@@ -66,6 +66,16 @@ struct EventAttendance: Codable, Identifiable, Equatable, Hashable {
         case checkedIn = "checked_in"
         case noShow = "no_show"
         case withdrawn
+        // 2026-06-18 v10 (TARS additional idea #1):
+        // the waitlist. Members on the waitlist are
+        // RSVP'd (they have a queue spot) but the cap
+        // is full. The auto-promote trigger is a
+        // follow-up — for v0, manual promotion (or a
+        // future Postgres trigger) moves them to
+        // 'confirmed' when a confirmed member cancels.
+        // The string value matches the
+        // event_attendance.status column.
+        case waitlist
     }
 
     enum CodingKeys: String, CodingKey {
