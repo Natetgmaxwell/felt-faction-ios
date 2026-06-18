@@ -144,11 +144,57 @@ struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+
+            // 2026-06-18 v11: season length picker.
+            // User's design: "length (quartly, biannually,
+            // annually) of season." The Picker uses
+            // 3 standard presets — Quarterly (90 days),
+            // Biannually (180), Annually (365) — bound
+            // to `seasons.length_days`. The save fires
+            // per-selection (each picker change = one
+            // UPDATE). For v0 there's no custom-value
+            // path; a Stepper could be added if the
+            // user wants finer-grained control (e.g.,
+            // "97 days for a custom season").
+            if let active = appState.activeSeason {
+                seasonLengthPicker(for: active)
+            } else {
+                Text("No active season. The House is between rounds.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         } header: {
             Text("Season settings")
         } footer: {
             Text("The cap limits RSVP seats per session. The starting amount is what each member gets when the season opens (or when a new member joins). Changes to the starting amount apply to FUTURE member additions, not retroactively to existing members' net worth.")
         }
+    }
+
+    @ViewBuilder
+    private func seasonLengthPicker(for active: Season) -> some View {
+        Picker(
+            "Season length",
+            selection: Binding(
+                get: { active.lengthDays },
+                set: { newValue in
+                    Task {
+                        do {
+                            try await appState.updateSeasonLength(
+                                seasonId: active.id,
+                                newLengthDays: newValue
+                            )
+                        } catch {
+                            appState.lastAuthError = "Failed to update season length: \(error.localizedDescription)"
+                        }
+                    }
+                }
+            )
+        ) {
+            Text("Quarterly (90 days)").tag(90)
+            Text("Biannually (180 days)").tag(180)
+            Text("Annually (365 days)").tag(365)
+        }
+        .pickerStyle(.menu)
     }
 
     @ViewBuilder

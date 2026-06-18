@@ -532,6 +532,37 @@ final class AppState {
         }
     }
 
+    /// Update the season's length (in days). v11
+    /// design (2026-06-18, the user's "season controls
+    /// in settings" ask): "length (quartly, biannually,
+    /// annually) of season."
+    ///
+    /// Writes to `seasons.length_days` (the column
+    /// added in the v1 plan's migration). The Picker
+    /// in Settings → Season settings lets the admin
+    /// pick from three presets (Quarterly = 90,
+    /// Biannually = 180, Annually = 365) or any
+    /// custom value via a Stepper in a follow-up.
+    /// The length drives the season's calendar —
+    /// the season_end_at is `start_at + length_days`,
+    /// so this controls the deadlines for the buy-in
+    /// / cash-out flow, the standings table reset,
+    /// and the badge award at season close.
+    func updateSeasonLength(seasonId: UUID, newLengthDays: Int) async throws {
+        struct SeasonLengthUpdate: Encodable {
+            let length_days: Int
+        }
+        try await authService.client
+            .from("seasons")
+            .update(SeasonLengthUpdate(length_days: newLengthDays))
+            .eq("id", value: seasonId.uuidString)
+            .execute()
+
+        if activeSeason?.id == seasonId {
+            await loadActiveSeason()
+        }
+    }
+
     // MARK: - Awards (v10)
 
     /// Compute the current front-runner for each of the
