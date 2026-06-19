@@ -1638,10 +1638,13 @@ final class AppState {
             components.month = 1
             components.day = 1
             let jan1OfCurrentYear = calendar.date(from: components) ?? now
-            if jan1OfCurrentYear > now {
+            if jan1OfCurrentYear >= now {
                 // On or before Jan 1 of current year
                 // → use this year's Jan 1 (upcoming
-                // or today)
+                // or today). The >= catches the
+                // edge case where today IS Jan 1
+                // (the season should start today,
+                // not a year from now).
                 startAt = jan1OfCurrentYear
             } else {
                 // Past Jan 1 → use next year's Jan 1
