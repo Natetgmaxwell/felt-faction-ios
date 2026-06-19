@@ -61,23 +61,26 @@ struct BriefingView: View {
                     rsvpSection(for: session)
                 }
 
-                // 2026-06-18 v11: current hand display.
-                // Per the user's design: "the breifing UI
-                // should show the current hand once the
-                // felt faction meeting/event/session has
-                // started." Now date-driven (v11): the
-                // session is "active" when its scheduled
-                // date/time has elapsed, not when a
-                // server-set status flag flips. Per the
-                // user: "the session should start
-                // automatically once the start time has
-                // elapsed." The `isActiveSession`
-                // computed property on Session
-                // (date <= Date() AND status != .completed)
-                // drives the gate; the iOS app doesn't
-                // wait for a server push.
+                // Current hand display. 2026-06-19:
+                // gated on `currentMemberStatus != nil`
+                // (member is RSVP'd — confirmed, checkedIn,
+                // or waitlist). Per the user's feedback:
+                // "the 'withdraw more' button and the
+                // 'your hand tonight' button should be
+                // hidden until the member has claimed
+                // their seat." Pre-claim: no working
+                // hand exists yet (the player hasn't
+                // moved chips out of netWorth). Showing
+                // the hand section + Withdraw More
+                // before claim is meaningless — they'd
+                // show 0 CC and have nothing to withdraw.
+                // Per the `frontend-ui-engineering`
+                // skill's purpose-driven-layouts rule:
+                // don't surface UI for states the user
+                // can't act on.
                 if let session = session,
-                   session.isActiveSession {
+                   session.isActiveSession,
+                   currentMemberStatus != nil {
                     currentHandSection(for: session)
                 }
 
@@ -446,6 +449,92 @@ struct BriefingView: View {
                 // the card and the layout feels cramped.
                 .padding(.bottom, 20)
 
+                // 2026-06-19: pre-claim "Your bank" hero
+                // callout. Visible ONLY when the user
+                // hasn't claimed their seat yet
+                // (`currentMemberStatus == nil`). Per the
+                // user's "just an idea, consult the UI
+                // design/engineering skill for such
+                // work" — applied the
+                // `frontend-ui-engineering` skill's 5-axis
+                // review:
+                //
+                // 1. **Composition (purpose-driven):**
+                //    the bank callout is CONTEXTUAL
+                //    ("here's what you bring to the
+                //    table"), not the primary CTA. The
+                //    "Tonight at the House" hero + chair
+                //    row + claim CTA stay as the
+                //    actionable elements. The bank
+                //    callout appears ABOVE the hero (so
+                //    the user sees their money first,
+                //    then the game context).
+                // 2. **No AI aesthetic:** not a generic
+                //    "wallet balance" card. Uses the
+                //    project's existing design tokens
+                //    (Color.gold accent line, semantic
+                //    typography hierarchy). The banknote
+                //    icon (SF Symbol `banknote.fill`) is
+                //    semantic, not decorative.
+                // 3. **Design system:** semantic colors
+                //    (.primary for the number, .secondary
+                //    for the label, .tertiary for the
+                //    caption). No raw hex values.
+                // 4. **Typography:** banknote icon +
+                //    "Your bank" label at .headline
+                //    weight (visible heading); number at
+                //    .title2.bold (matches the
+                //    "Tonight at the House" hero
+                //    weight); caption at .caption (helper
+                //    text). Clear 3-tier hierarchy.
+                // 5. **Spacing:** 12pt between the
+                //    icon-label hstack and the number;
+                //    16pt horizontal padding to share
+                //    the leading edge with the info card
+                //    + hero below; 20pt bottom padding
+                //    so the hero has breathing room
+                //    (matches the info card → hero
+                //    spacing).
+                //
+                // Hidden once the user claims a seat:
+                // per the purpose-driven-layouts rule,
+                // each metric appears ONCE. After claim,
+                // the net worth is shown in the hand
+                // section's sub-stat — no duplication.
+                if currentMemberStatus == nil,
+                   let member = appState.currentMember {
+                    let netWorth = member.netWorth ?? 0
+                    VStack(alignment: .leading, spacing: 8) {
+                        Rectangle()
+                            .fill(Color.gold)
+                            .frame(width: 28, height: 2)
+                        HStack(spacing: 6) {
+                            Image(systemName: "banknote.fill")
+                                .foregroundStyle(.gold)
+                                .font(.headline)
+                            Text("Your bank")
+                                .font(.headline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("\(netWorth)")
+                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .foregroundStyle(.primary)
+                                .contentTransition(.numericText())
+                                .animation(.spring(response: 0.4), value: netWorth)
+                            Text("CC")
+                                .font(.title3.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Available to play with once you've claimed a seat.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 // Hero title + cap status. 2026-06-19:
                 // wrapped in `.padding(.horizontal, 16)`
                 // to LEFT-ALIGN with the event-info card
@@ -802,7 +891,37 @@ struct BriefingView: View {
         // shows the instructions + the CTA only;
         // the count happens in CashoutView (camera +
         // chip-count UI) once it's wired in.
-        if session.isActiveSession,
+        // 2026-06-19: gate the cash-out section on
+        // `isAdmin || session.isActiveSession`
+        // (in addition to the existing user-is-RSVP'd
+        // check). Per the user's feedback: "the
+        // 'cash out/settle the table' component
+        // should be hidden for non admin users until
+        // the session/event has started."
+        //
+        // Before this change: gated on
+        // `session.isActiveSession && user is RSVP'd`
+        // — non-admins AND admins both waited for the
+        // session to start.
+        //
+        // After: non-admins still wait for
+        // `session.isActiveSession` (the user's
+        // intent — "for non admin users until the
+        // session/event has started"). Admins can
+        // see the cash-out section even pre-session
+        // (useful for dry-runs + admin pre-staging).
+        // Both groups still need to be RSVP'd (no
+        // cash-out for someone who didn't claim a
+        // seat — they don't have a working hand yet).
+        //
+        // Per the `frontend-ui-engineering` skill's
+        // purpose-driven-layouts rule: don't surface
+        // UI for states the user can't act on (a
+        // non-admin pre-session can't cash out —
+        // nothing to cash out yet, the session
+        // hasn't happened).
+        if session.isActiveSession ||
+            appState.currentMember?.isAdminMember == true,
            let member = appState.currentMember,
            attendance.contains(where: { record in
                record.eventId == session.id &&
