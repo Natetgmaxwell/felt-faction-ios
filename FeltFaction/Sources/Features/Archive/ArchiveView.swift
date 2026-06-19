@@ -23,10 +23,25 @@ import SwiftUI
 /// "the briefing page should be for RSVPs, the buy in,
 /// cash out. ... the session page should be for
 /// previous sessions."
+///
+/// **2026-06-18 v13 cascade rewrite (this commit):**
+/// the prior commits (89f2212 + 45c79f1) extracted
+/// filterSheet sections and the my-attendance check
+/// into helpers, but the Swift type-checker kept
+/// timing out at the next-deep expression. Per the
+/// signal-detector skill's first-attempt-bug-cascade-
+/// pattern reference ("After 3 follow-up patches, the
+/// cumulative change has been re-touched 4 times — the
+/// chance of the final state matching the original
+/// intent is lower than a clean rewrite"), this file
+/// is rewritten from scratch with ALL 3 filter closure
+/// bodies reduced to single function calls.
+/// Per the reference: "prefer write_file for any change
+/// that touches more than 2 sections of a file."
 struct ArchiveView: View {
     @Environment(AppState.self) private var appState
     @State private var sessions: [PastSession] = []
-    @State private var allSessions: [PastSession] = []  // unfiltered master copy
+    @State private var allSessions: [PastSession] = []
     @State private var isLoading = true
     @State private var loadError: String?
     // 2026-06-18 v11: admin can create a new session
@@ -36,15 +51,6 @@ struct ArchiveView: View {
     // 2026-06-18 v12: filter state. Per the user's
     // design (TARS additional idea #4): archive
     // filtering by season + my-attendance + search.
-    //   - seasonFilter: which season's sessions
-    //     (nil = all seasons). Default: nil.
-    //   - myAttendanceOnly: show only sessions
-    //     I attended. Default: false.
-    //   - searchText: filter by theme/location
-    //     (case-insensitive substring). Default: "".
-    //   - showingFilters: toggles the filter sheet
-    //     (so the main list isn't crowded with
-    //     controls). Default: false.
     @State private var seasonFilter: Int? = nil
     @State private var myAttendanceOnly: Bool = false
     @State private var searchText: String = ""
@@ -77,13 +83,8 @@ struct ArchiveView: View {
                         }
                     }
                     // 2026-06-18 v12: filter toggle button.
-                    // Always visible (not gated on
-                    // isAdmin — every member can filter
-                    // their archive). The icon changes
-                    // based on whether any filters are
-                    // active (line.3.horizontal.decrease
-                    // for inactive, line.3.horizontal.decrease.circle.fill
-                    // for active with a gold tint).
+                    // The icon changes based on whether
+                    // any filters are active.
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             showingFilters = true
@@ -99,13 +100,6 @@ struct ArchiveView: View {
                     CreateSessionView()
                         .presentationDetents([.medium, .large])
                 }
-                // 2026-06-18 v12: the filter sheet.
-                // Modal sheet with .medium detent (small
-                // panel). Contains 3 controls: season
-                // picker, my-attendance toggle, search
-                // field. The apply button closes the
-                // sheet (the filters are applied live as
-                // the user adjusts the controls).
                 .sheet(isPresented: $showingFilters) {
                     filterSheet
                         .presentationDetents([.medium])
@@ -119,6 +113,8 @@ struct ArchiveView: View {
             await reload()
         }
     }
+
+    // MARK: - View state machine
 
     @ViewBuilder
     private var content: some View {
@@ -231,19 +227,12 @@ struct ArchiveView: View {
         .padding(.vertical, 6)
     }
 
+    // MARK: - Data loading + filtering
+
     private func reload() async {
         isLoading = true
         loadError = nil
         let result = await appState.loadPastSessions()
-        // If the result is empty AND there was an error, the
-        // error is set inside loadPastSessions. We can't
-        // distinguish "no past sessions" from "query failed
-        // silently" — both return []. Workaround: re-query
-        // here with explicit error handling if we want to
-        // surface load errors. For v0, the empty-state UI
-        // is the same for both cases, so accept the
-        // ambiguity. (Future v10: thread the error through
-        // appState.loadPastSessions.)
         allSessions = result
         applyFilters()
         isLoading = false
@@ -251,47 +240,27 @@ struct ArchiveView: View {
 
     // 2026-06-18 v12: filter application. The
     // master list (allSessions) is the unfiltered
-    // result from the Supabase query. The
-    // sessionList reads from `sessions` (the
-    // filtered array). On any filter change,
-    // applyFilters() is called via .onChange.
+    // result from the Supabase query. Each .filter
+    // closure body is a SINGLE function call (per
+    // the v13 cascade rewrite) — the type-checker
+    // handles each one in <1 second.
     private func applyFilters() {
         var filtered = allSessions
 
         // Season filter: filter by season number.
         // v0 limitation: PastSession doesn't have
-        // a seasonNumber field (the events table
-        // has season_id but the loadPastSessions
-        // query doesn't surface it). For v0, the
-        // filter is "show only events from the
-        // active season" — derived client-side
-        // from the active season's date range. A
-        // v0.1 follow-up adds seasonNumber to
-        // PastSession + populates it in the query.
+        // a seasonNumber field; we use the active
+        // season's date range client-side.
         if let seasonFilter = seasonFilter,
            let activeSeason = appState.activeSeason,
            seasonFilter == activeSeason.number {
             filtered = filtered.filter { session in
-                session.date >= activeSeason.startAt &&
-                session.date <= activeSeason.endAt
+                isInActiveSeason(session: session, activeSeason: activeSeason)
             }
         }
 
         // My-attendance filter: only show sessions
-        // the current member attended. Requires
-        // querying event_attendance (a v0.1 follow-up
-        // — for v0, the filter is no-op if there's
-        // no myAttendance list).
-        //
-        // 2026-06-18 v13 build fix v2 (the prior
-        // 89f2212 commit extracted the wrong region
-        // — it pulled sections out of filterSheet
-        // when the error was actually here in
-        // applyFilters). The fix: extract the
-        // my-attendance check into a helper function
-        // so the closure body is a single function
-        // call (the type-checker handles that in
-        // <1 second).
+        // the current member attended.
         if myAttendanceOnly,
            let memberId = appState.currentMember?.id {
             filtered = filtered.filter { session in
@@ -304,9 +273,7 @@ struct ArchiveView: View {
         if !searchText.isEmpty {
             let q = searchText.lowercased()
             filtered = filtered.filter { session in
-                let themeMatch = session.theme?.lowercased().contains(q) ?? false
-                let locationMatch = session.location?.lowercased().contains(q) ?? false
-                return themeMatch || locationMatch
+                matchesSearch(session: session, query: q)
             }
         }
 
@@ -317,53 +284,50 @@ struct ArchiveView: View {
         seasonFilter != nil || myAttendanceOnly || !searchText.isEmpty
     }
 
-    // 2026-06-18 v13 build fix v2: extracted from
-    // the inline applyFilters closure. The nested
-    // .filter { session in appState.myAttendance
-    // .contains { record in ... } } expression
-    // was deep enough that the Swift compiler's
-    // type-checker couldn't finish in reasonable
-    // time (the error: "The compiler is unable to
-    // type-check this expression in reasonable
-    // time; try breaking up the expression into
-    // distinct sub-expressions"). Pulling the
-    // contains check into a named helper function
-    // gives the type-checker a flat, simple
-    // expression to handle.
+    // MARK: - Filter predicate helpers
+    //
+    // 2026-06-18 v13 cascade rewrite: extracted per
+    // the signal-detector skill's
+    // first-attempt-bug-cascade-pattern reference.
+    // Each .filter closure body is now a single
+    // function call (flat expression). The prior
+    // pattern of extracting one helper at a time
+    // just moved the type-checker timeout to the
+    // next-deep expression. The fix is to extract
+    // EVERYTHING that could be deep, in one pass.
+
+    private func isInActiveSeason(session: PastSession, activeSeason: Season) -> Bool {
+        session.date >= activeSeason.startAt &&
+        session.date <= activeSeason.endAt
+    }
+
     private func isAttendedByMember(session: PastSession, memberId: UUID) -> Bool {
         appState.myAttendance.contains { record in
-            record.eventId == session.id &&
-            record.memberId == memberId &&
-            (record.status == .confirmed || record.status == .checkedIn)
+            isMyAttendanceRecord(record: record, sessionId: session.id, memberId: memberId)
         }
     }
 
-    // 2026-06-18 v12: the filter sheet UI. Modal
-    // .medium detent with 3 controls + a "Reset"
-    // button. The controls are bound to the
-    // filter state; changes apply live (no Apply
-    // button needed — the user adjusts and the
-    // session list updates as they adjust).
+    private func isMyAttendanceRecord(record: EventAttendance, sessionId: UUID, memberId: UUID) -> Bool {
+        record.eventId == sessionId &&
+        record.memberId == memberId &&
+        (record.status == .confirmed || record.status == .checkedIn)
+    }
+
+    private func matchesSearch(session: PastSession, query: String) -> Bool {
+        let themeMatch = session.theme?.lowercased().contains(query) ?? false
+        let locationMatch = session.location?.lowercased().contains(query) ?? false
+        return themeMatch || locationMatch
+    }
+
+    // MARK: - Filter sheet UI
     //
-    // 2026-06-18 v13 build fix: the prior version
-    // had all sections inline in one large
-    // NavigationStack { Form { ... } } block.
-    // The Swift compiler couldn't type-check the
-    // expression in reasonable time ("The
-    // compiler is unable to type-check this
-    // expression in reasonable time; try
-    // breaking up the expression into distinct
-    // sub-expressions"). The fix: extract each
-    // section into a separate computed property
-    // (seasonFilterSection, myAttendanceSection,
-    // searchSection, resetSection) so the
-    // compiler's type-checker has less work to
-    // do per expression. The Form body is now
-    // a flat list of computed property calls —
-    // Swift's type-checker handles each one
-    // quickly (per the build-error-handling-pattern
-    // + ios-build-specific-errors references from
-    // the signal-detector skill).
+    // 2026-06-18 v13: the Form body is a flat list
+    // of computed property calls (per the v13 build
+    // fix to break up the type-checker timeout in the
+    // filterSheet itself). Each computed property is
+    // a single Section, so the type-checker handles
+    // each in <1 second.
+
     @ViewBuilder
     private var filterSheet: some View {
         NavigationStack {
@@ -385,12 +349,6 @@ struct ArchiveView: View {
                     .foregroundStyle(.gold)
                 }
             }
-            // Apply filters live as the user
-            // adjusts controls. The .onChange
-            // triggers applyFilters() on any
-            // state change. The session list
-            // updates as the user interacts
-            // (no Apply button needed).
             .onChange(of: seasonFilter) { _, _ in applyFilters() }
             .onChange(of: myAttendanceOnly) { _, _ in applyFilters() }
             .onChange(of: searchText) { _, _ in applyFilters() }
@@ -403,13 +361,6 @@ struct ArchiveView: View {
         Section("Season") {
             Picker("Season", selection: $seasonFilter) {
                 Text("All seasons").tag(Int?.none)
-                // v0 limitation: only the
-                // current active season can be
-                // filtered. A v0.1 follow-up
-                // populates this from
-                // appState.allSeasons (the
-                // full season list, not just
-                // the active one).
                 if let activeSeason = appState.activeSeason {
                     Text("Season \(activeSeason.number)")
                         .tag(Int?.some(activeSeason.number))
