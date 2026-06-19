@@ -173,12 +173,12 @@ final class StandingsViewModel {
 
                 let phoenixProjected = projectPhoenix(
                     members: self.leaderboard,
-                    loanTotals: loanTotals,
+                    loanTotals: await loanTotals,
                     dailyRateMultiplier: dailyRateMultiplier
                 )
                 let veteranProjected = projectVeteran(
                     members: self.leaderboard,
-                    attendanceCounts: attendanceCounts,
+                    attendanceCounts: await attendanceCounts,
                     dailyRateMultiplier: dailyRateMultiplier
                 )
                 self.projectedWinners = computeProjectedWinners(
