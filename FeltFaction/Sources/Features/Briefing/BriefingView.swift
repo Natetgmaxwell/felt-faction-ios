@@ -103,17 +103,18 @@ struct BriefingView: View {
                 // without re-introducing this section.
 
                 if let session = session {
-                    attendeesSection(for: session)
-                    // 2026-06-18 v13: the actions section
-                    // (which had the Buy-In + Cash-Out
-                    // buttons) is REMOVED. The Buy-In
-                    // flow is in currentHandSection's
-                    // "Withdraw More" button (v12). The
-                    // Cash-Out flow is in the new
-                    // cashOutHeroSection (this commit,
-                    // v13). The actions section is
-                    // redundant — both flows have their
-                    // own prominent entry points.
+                    // 2026-06-19: removed the
+                    // attendeesSection call entirely.
+                    // The "Who's coming" public list
+                    // was redundant with the v12
+                    // names-under-chairs (commit
+                    // 17c8f83). The admin remove-claim
+                    // functionality moved to per-chair
+                    // × buttons (admin-only) inside
+                    // rsvpSection's chair row. The
+                    // .confirmationDialog moved to the
+                    // body level so the chair's button
+                    // can reach it.
                     cashOutHeroSection(for: session)
                 }
             }
@@ -137,6 +138,104 @@ struct BriefingView: View {
                     NavigationStack {
                         CashoutView(member: member, session: activeSession)
                     }
+                }
+            }
+            // 2026-06-19: the admin remove-seat-claim
+            // confirmation dialog. Per the user's
+            // design clarification: "It probably is
+            // best when removing someone, the app
+            // should ask 'Apply no show tax' or
+            // 'Just Remove'—or something to that
+            // effect." The dialog is a 2-option picker
+            // (cancel is implicit — iOS automatically
+            // adds Cancel as the non-destructive
+            // option for `.confirmationDialog`). The
+            // admin chooses between:
+            //
+            //   - "Apply no-show tax" — calls
+            //     adminCancelRSVP with
+            //     isNoShowRemoval=true. Marks the
+            //     attendance row as 'no_show' and
+            //     deducts the season's noShowTax
+            //     from the member's net_worth.
+            //     The House Rule #3 default is 200 CC
+            //     per the v1 plan.
+            //
+            //   - "Just Remove" — calls
+            //     adminCancelRSVP with
+            //     isNoShowRemoval=false. Just
+            //     releases the seat, no penalty.
+            //     Used when the admin is correcting
+            //     a wrong claim (member claimed by
+            //     mistake, etc).
+            //
+            // The dialog is gated on
+            // `showRemoveConfirm` + a non-nil
+            // `memberToRemove` (the EventAttendance
+            // record for the chair the admin tapped
+            // the × on). The button label shows the
+            // member's name when available.
+            .confirmationDialog(
+                memberToRemove.flatMap { members[$0.memberId]?.name }
+                    .map { "Remove \($0) from this session?" }
+                    ?? "Remove member from this session?",
+                isPresented: $showRemoveConfirm,
+                titleVisibility: .visible
+            ) {
+                // 2026-06-19: the "Apply no-show tax"
+                // option. Destructive (red). When the
+                // session has started, the message
+                // shows the tax amount so the admin
+                // sees the consequence before
+                // confirming.
+                Button("Apply no-show tax", role: .destructive) {
+                    if let record = memberToRemove {
+                        Task {
+                            do {
+                                try await appState.adminCancelRSVP(
+                                    eventId: session?.id ?? record.eventId,
+                                    memberId: record.memberId,
+                                    isNoShowRemoval: true
+                                )
+                                await load()
+                            } catch {
+                                print("[BriefingView] admin remove-claim (tax) failed: \(error.localizedDescription)")
+                            }
+                        }
+                    }
+                    memberToRemove = nil
+                }
+                // 2026-06-19: the "Just Remove"
+                // option. Destructive (red). Releases
+                // the seat without penalty. Useful
+                // when the admin is correcting a
+                // wrong claim (member claimed by
+                // mistake, etc).
+                Button("Just remove", role: .destructive) {
+                    if let record = memberToRemove {
+                        Task {
+                            do {
+                                try await appState.adminCancelRSVP(
+                                    eventId: session?.id ?? record.eventId,
+                                    memberId: record.memberId,
+                                    isNoShowRemoval: false
+                                )
+                                await load()
+                            } catch {
+                                print("[BriefingView] admin remove-claim (no tax) failed: \(error.localizedDescription)")
+                            }
+                        }
+                    }
+                    memberToRemove = nil
+                }
+                Button("Cancel", role: .cancel) {
+                    memberToRemove = nil
+                }
+            } message: {
+                if session?.isActiveSession == true {
+                    Text("Apply no-show tax: \((appState.activeSeason?.noShowTax ?? 0)) CC will be deducted from this member's net worth. Just remove: no penalty, seat is released.")
+                } else {
+                    Text("The session hasn't started yet — the seat will be released without penalty either way.")
                 }
             }
         }
@@ -347,7 +446,17 @@ struct BriefingView: View {
                 // the card and the layout feels cramped.
                 .padding(.bottom, 20)
 
-                // Hero title + cap status
+                // Hero title + cap status. 2026-06-19:
+                // wrapped in `.padding(.horizontal, 16)`
+                // to LEFT-ALIGN with the event-info card
+                // above. The user's feedback: "left align
+                // the 'Tonight at the House' heading with
+                // the event info component. at the moment
+                // the alignment is out." The card uses
+                // `.padding(.horizontal, 16)` (line 341);
+                // the hero needs the same to share the
+                // leading edge with the theme + date +
+                // location text.
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Tonight at the House")
                         .font(.title2.weight(.bold))
@@ -358,6 +467,7 @@ struct BriefingView: View {
                         .contentTransition(.numericText())
                         .animation(.spring(duration: 0.4), value: confirmedCount)
                 }
+                .padding(.horizontal, 16)
 
                 // Chairs filling the available width.
                 // Each chair is `.frame(maxWidth:
@@ -371,40 +481,88 @@ struct BriefingView: View {
                 HStack(alignment: .top, spacing: 4) {
                     ForEach(0..<maxAttendees, id: \.self) { index in
                         VStack(spacing: 4) {
-                            Image(systemName: "chair.fill")
-                                .font(.system(size: 30, weight: .medium))
-                                .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
-                                .scaleEffect(index < confirmedCount ? 1.0 : 0.95)
-                                .frame(maxWidth: .infinity)
-                                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
-                            // First name caption (filled
-                            // chairs only). Truncated to
-                            // 6 chars + "…" so long names
-                            // don't overflow the 30pt
-                            // chair slot. The truncation
-                            // is a v0 limitation — a
-                            // v0.1 follow-up could use
-                            // .minimumScaleFactor or a
-                            // tooltip on long press.
-                            if index < chairMembers.count {
-                                let fullName = chairMembers[index].name
-                                let firstName = fullName.components(separatedBy: " ").first ?? fullName
-                                let truncated = firstName.count > 6
-                                    ? String(firstName.prefix(6)) + "…"
-                                    : firstName
-                                Text(truncated)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.gold)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity)
-                            } else {
-                                // Empty chair — invisible
-                                // caption to preserve the
-                                // row's vertical layout.
-                                Text(" ")
-                                    .font(.caption2)
-                                    .opacity(0)
-                                    .frame(maxWidth: .infinity)
+                            // 2026-06-19: per-chair admin
+                            // remove-claim control. Small
+                            // × button (top-right overlay)
+                            // shown ONLY for filled chairs
+                            // AND admins. Tapping sets
+                            // `memberToRemove` to the
+                            // chair's EventAttendance +
+                            // shows the body-level
+                            // confirmationDialog (with
+                            // the 2-option picker per the
+                            // user's design: "Apply no-show
+                            // tax" / "Just Remove"). Empty
+                            // chairs show no button (no
+                            // member to remove).
+                            //
+                            // Per the `frontend-ui-engineering`
+                            // skill's 5-axis review:
+                            //  - Composition: per-chair
+                            //    control (admin-only) lives
+                            //    where the chair is — no
+                            //    separate "attendees" list.
+                            //  - No AI aesthetic: small
+                            //    destructive icon (xmark
+                            //    .circle.fill in red), not a
+                            //    generic "remove" button.
+                            //  - Design system: semantic
+                            //    color (Color.red).
+                            //  - Typography: N/A (icon only).
+                            //  - Spacing: 4pt gap between
+                            //    the × and the chair icon,
+                            //    matching the existing
+                            //    chair-name caption gap.
+                            //
+                            // The overlay pattern means the
+                            // button doesn't affect the
+                            // chair row's vertical layout
+                            // (the chair + name stay aligned
+                            // across all chairs regardless of
+                            // whether the × is shown).
+                            ZStack(alignment: .topTrailing) {
+                                VStack(spacing: 4) {
+                                    Image(systemName: "chair.fill")
+                                        .font(.system(size: 30, weight: .medium))
+                                        .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
+                                        .scaleEffect(index < confirmedCount ? 1.0 : 0.95)
+                                        .frame(maxWidth: .infinity)
+                                        .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
+                                    if index < chairMembers.count {
+                                        let fullName = chairMembers[index].name
+                                        let firstName = fullName.components(separatedBy: " ").first ?? fullName
+                                        let truncated = firstName.count > 6
+                                            ? String(firstName.prefix(6)) + "…"
+                                            : firstName
+                                        Text(truncated)
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.gold)
+                                            .lineLimit(1)
+                                            .frame(maxWidth: .infinity)
+                                    } else {
+                                        Text(" ")
+                                            .font(.caption2)
+                                            .opacity(0)
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                }
+                                if appState.currentMember?.isAdminMember == true,
+                                   index < chairMembers.count,
+                                   index < sortedAttendance.count {
+                                    Button {
+                                        memberToRemove = sortedAttendance[index]
+                                        showRemoveConfirm = true
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(.red)
+                                            .background(Color.black.opacity(0.7))
+                                            .clipShape(Circle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 4, y: -4)
+                                    .accessibilityLabel("Remove \(chairMembers[index].name)'s seat claim")
+                                }
                             }
                         }
                     }
@@ -520,16 +678,16 @@ struct BriefingView: View {
                     }
                 }
             }
-        } header: {
-            // The header is small now (the hero title
-            // inside the section IS the visual header).
-            // The "Claim your seat" text in the section
-            // header is the navigation breadcrumb for
-            // the section — the visual hierarchy is
-            // "Tonight at the House" (hero title) →
-            // "Claim your seat" (section breadcrumb)
-            // → footer.
-            Text("Claim your seat")
+        // 2026-06-19: removed the `header: { Text("Claim
+        // your seat") }` block. The user's feedback:
+        // "I've circled the labels I want gone as they
+        // are redundant and just clutter the UI." The
+        // section's content (the seat-claim chair row
+        // + CTA) is the visual hero — the header text
+        // was redundant with the "Tonight at the
+        // House" hero title above it. The footer
+        // (the cap explanation) stays — it carries
+        // information the user actually needs.
         } footer: {
             Text("The table is capped at \(maxAttendees). When full, you can join the waitlist — the next cancellation moves you to confirmed.")
         }
@@ -862,8 +1020,15 @@ struct BriefingView: View {
                     }
                 }
                 .padding(.vertical, 8)
-            } header: {
-                Text("Current hand")
+                // 2026-06-19: removed the `header: {
+                // Text("Current hand") }` block. The
+                // user's feedback: "I've circled the
+                // labels I want gone as they are
+                // redundant and just clutter the UI."
+                // The "Your hand tonight" + the big
+                // number + the WITHDRAWN / NET WORTH
+                // rows are the visual content — the
+                // header text was redundant.
             } footer: {
                 Text("Working hand = withdrawn minus cashed out for this session. Net worth is your in-bank balance — available to withdraw anytime.")
             }
@@ -873,8 +1038,10 @@ struct BriefingView: View {
                 Text("Sign in to see your hand.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-            } header: {
-                Text("Current hand")
+                // 2026-06-19: removed the
+                // `header: { Text("Current hand") }`
+                // block (same reason as the
+                // with-member branch above).
             }
         }
     }
@@ -893,153 +1060,28 @@ struct BriefingView: View {
         }
     }
 
-    @ViewBuilder
-    private func attendeesSection(for session: Session) -> some View {
-        // 2026-06-18 v13: admin remove-claim UI. Per
-        // the user's design: "the admins should be
-        // able to remove peoples claims on seats.
-        // additionally, if the admin removes a
-        // member after the meeting of the felt
-        // faction has comsensed, it means they
-        // are a no show and should be punished
-        // according to the rules."
-        //
-        // The UI: each attendee row has a "Remove"
-        // button (admin-only, destructive red
-        // tint). Tapping shows a confirmation
-        // dialog ("Remove [name] from this
-        // session? [If active: 'No-show tax will
-        // be applied'] / [Cancel] [Remove]").
-        // On confirm: AppState.adminCancelRSVP
-        // either deletes the row (pre-session) or
-        // marks as 'no_show' + applies the tax
-        // (active session).
-        //
-        // The "personality" is in the Felt Faction
-        // theme language ("The House keeps its
-        // own ledger" / "No-shows are punished").
-        // The button is gated on the user's
-        // isAdminMember == true check.
-        Section {
-            if attendance.isEmpty && !isLoading {
-                Text("No RSVPs yet. The House is patient.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(attendance) { record in
-                    if let member = members[record.memberId] {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(member.name)
-                                if record.status == .noShow {
-                                    Text("No-show")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.red)
-                                } else if record.status == .withdrawn {
-                                    Text("Withdrawn")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            // 2026-06-18 v13: the admin
-                            // remove-claim button. Shown
-                            // only when the current user
-                            // is an admin. The button
-                            // is destructive (red), and
-                            // the tap action shows a
-                            // confirmation dialog.
-                            if appState.currentMember?.isAdminMember == true &&
-                               record.status != .noShow &&
-                               record.status != .withdrawn {
-                                Button(role: .destructive) {
-                                    memberToRemove = record
-                                    showRemoveConfirm = true
-                                } label: {
-                                    Image(systemName: "person.crop.circle.badge.minus")
-                                        .foregroundStyle(.red)
-                                }
-                                .buttonStyle(.borderless)
-                            } else {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                            }
-                        }
-                    } else {
-                        Text("Unknown")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        } header: {
-            HStack {
-                Text("Who's coming")
-                Spacer()
-                if appState.currentMember?.isAdminMember == true {
-                    Text("Admin view")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.gold)
-                }
-            }
-        } footer: {
-            Text("Tap **Claim Your Seat** above. Admins can remove a member — if the session has started, the no-show tax is applied.")
-        }
-        // 2026-06-18 v13: the confirmation dialog
-        // for the admin remove-claim action.
-        // Shown when showRemoveConfirm is true
-        // and memberToRemove is non-nil. The
-        // dialog adapts to the session state
-        // (active = no-show tax applied; not
-        // active = simple cancellation).
-        .confirmationDialog(
-            memberToRemove.flatMap { members[$0.memberId]?.name }
-                .map { "Remove \($0) from this session?" }
-                ?? "Remove member from this session?",
-            isPresented: $showRemoveConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Remove (no-show tax applies)", role: .destructive) {
-                if let record = memberToRemove {
-                    // 2026-06-18 v13 build fix v2: the
-                    // v13 commit's `} catch {` block
-                    // was malformed — `catch` is only
-                    // valid after a `do` block, not
-                    // after a closure. The fix: wrap
-                    // the throwing call in a
-                    // `do { try await ... } catch { ... }`
-                    // INSIDE the Task. The Task itself
-                    // is non-throwing (no `try` on the
-                    // outer Task.init). The error is
-                    // logged to stdout; the user-facing
-                    // surface is the existing AppState.
-                    // lastAuthError state, surfaced via
-                    // the briefing's error banner.
-                    Task {
-                        do {
-                            try await appState.adminCancelRSVP(
-                                eventId: session.id,
-                                memberId: record.memberId,
-                                isNoShowRemoval: true
-                            )
-                            await load()
-                        } catch {
-                            print("[BriefingView] admin remove-claim failed: \(error.localizedDescription)")
-                        }
-                    }
-                }
-                memberToRemove = nil
-            }
-            Button("Cancel", role: .cancel) {
-                memberToRemove = nil
-            }
-        } message: {
-            if session.isActiveSession {
-                Text("The session has started. The House Rule applies: \((appState.activeSeason?.noShowTax ?? 0)) CC will be deducted from this member's net worth.")
-            } else {
-                Text("The session hasn't started yet — the seat will be released without penalty.")
-            }
-        }
-    }
+    // 2026-06-19: removed the entire
+    // `attendeesSection` function. The "Who's
+    // coming" public list was redundant with the
+    // v12 names-under-chairs (commit 17c8f83).
+    // The admin remove-claim functionality moved
+    // to per-chair × buttons (admin-only) inside
+    // rsvpSection's chair row. The .confirmationDialog
+    // moved to the body level (above the struct
+    // body) so the chair's button can trigger it.
+    //
+    // The function's deleted body was ~145 lines:
+    // the Section header (with "Admin view" badge
+    // for admins), the per-attendee rows with
+    // name + status badge + (admin-only) Remove
+    // button, the "No RSVPs yet. The House is
+    // patient." empty state, and the embedded
+    // .confirmationDialog with the prior (1-option)
+    // "Remove (no-show tax applies)" button.
+    //
+    // The 2-option picker the user wants ("Apply
+    // no-show tax" / "Just Remove") is now at the
+    // body level — see the comment block there.
 
     // 2026-06-19: removed the broadcastTypeLabel
     // function. Dead code — paired with the removed
