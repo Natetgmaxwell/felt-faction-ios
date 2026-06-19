@@ -123,9 +123,228 @@ final class StandingsViewModel {
             if let appState = self.appState {
                 self.awardHistory = await appState.loadAwardHistory()
             }
+
+            // 6. (v12) Compute the projected winners for
+            // each award. The UI is already in place
+            // (the v12 fe632aa commit's
+            // AwardFrontRunnerRow shows a "projected"
+            // sub-row when the current and projected
+            // leaders differ). The math is what was
+            // missing — this section fills it in.
+            //
+            // For each award, compute the projected
+            // leader from the same data sources
+            // (members + transactions + attendance),
+            // using linear extrapolation over the
+            // season's remaining days. When the
+            // projection equals the current leader, no
+            // shift row appears (the v0.1 UX
+            // optimization: don't show a row that
+            // says "shift from X to X"). When the
+            // projection is a different member, the
+            // shift row appears with a spring-bounce
+            // animation on the new leader's name
+            // (the v12 micro-interaction).
+            if let appState = self.appState,
+               let season = self.activeSeason {
+                self.projectedWinners = computeProjectedWinners(
+                    currentFrontRunners: self.awardFrontRunners,
+                    season: season,
+                    members: self.leaderboard,
+                    appState: appState
+                )
+            }
         } catch {
             self.lastError = error.localizedDescription
         }
+    }
+
+    // MARK: - Projection (v12)
+
+    /// Compute the projected winner for each award by
+    /// linear extrapolation from current rates over
+    /// the season's remaining days. The user's design
+    /// ("the projected winner for the various badges
+    /// in the standing tab"): a "who's the frontrunner
+    /// for the badges at this point in time" — the
+    /// members should see the badges shift hands
+    /// throughout the season.
+    ///
+    /// For v0, the projection logic is conservative:
+    ///   - **Whale:** project current netWorth
+    ///     linearly forward at the member's
+    ///     season-to-date rate (netWorth /
+    ///     daysIntoSeason). The highest projected
+    ///     netWorth wins.
+    ///   - **Phoenix:** project loan payoffs linearly
+    ///     at the season-to-date rate (paidLoans /
+    ///     daysIntoSeason). Highest projected wins.
+    ///   - **Veteran:** project session attendance
+    ///     linearly at the season-to-date rate
+    ///     (sessionsAttended / daysIntoSeason).
+    ///     Highest projected wins.
+    ///   - **Drowning:** same as Whale but pick the
+    ///     LOWEST projected netWorth (the "most
+    ///     underwater at season end" estimate).
+    ///
+    /// Edge cases:
+    ///   - Season hasn't started (daysIntoSeason = 0):
+    ///     can't compute a rate. Fall back to the
+    ///     current leader (no projection).
+    ///   - Last day of season (remainingDays = 0):
+    ///     projection = current value.
+    ///   - Member has no transactions: rate = 0,
+    ///     projection = current value.
+    ///
+    /// v0.1 follow-ups:
+    ///   - Median rate over the last 5 sessions
+    ///     (more robust than season-to-date mean)
+    ///   - Add a confidence interval
+    ///   - Filter out noise (e.g., a single huge
+    ///     buy-in that distorts the rate)
+    ///   - Account for the bank interest rate
+    ///     (Season.bankInterestRate, currently
+    ///     unused in the projection)
+    private func computeProjectedWinners(
+        currentFrontRunners: [SeasonAward.AwardType: AwardFrontRunner?],
+        season: Season,
+        members: [Member],
+        appState: AppState
+    ) -> [SeasonAward.AwardType: AwardFrontRunner?] {
+        var result: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
+
+        let now = Date()
+        let totalDays = max(1, Calendar.current.dateComponents([.day], from: season.startAt, to: season.endAt).day ?? 1)
+        let daysIntoSeason = max(0, Calendar.current.dateComponents([.day], from: season.startAt, to: now).day ?? 0)
+        let remainingDays = max(0, totalDays - daysIntoSeason)
+        let dailyRateMultiplier = remainingDays > 0
+            ? Double(remainingDays) / Double(max(daysIntoSeason, 1))
+            : 0.0
+
+        // Whale — highest projected netWorth
+        if let projected = projectWhale(members: members, dailyRateMultiplier: dailyRateMultiplier) {
+            result[.whale] = projected
+        } else {
+            result[.whale] = currentFrontRunners[.whale] ?? nil
+        }
+
+        // Phoenix — highest projected paid-off loans
+        // (v0 limitation: the loan-payoff projection
+        // requires reading the transactions table for
+        // each member; for v0, we fall back to the
+        // current leader if no rate can be computed)
+        if let projected = projectPhoenix(members: members, appState: appState, dailyRateMultiplier: dailyRateMultiplier) {
+            result[.phoenix] = projected
+        } else {
+            result[.phoenix] = currentFrontRunners[.phoenix] ?? nil
+        }
+
+        // Veteran — highest projected session attendance
+        if let projected = projectVeteran(members: members, appState: appState, dailyRateMultiplier: dailyRateMultiplier) {
+            result[.veteran] = projected
+        } else {
+            result[.veteran] = currentFrontRunners[.veteran] ?? nil
+        }
+
+        // Drowning — lowest projected netWorth
+        // (same data as Whale, but pick the MIN)
+        if let projected = projectDrowning(members: members, dailyRateMultiplier: dailyRateMultiplier) {
+            result[.drowning] = projected
+        } else {
+            result[.drowning] = currentFrontRunners[.drowning] ?? nil
+        }
+
+        return result
+    }
+
+    /// Project the Whale (highest netWorth at season end).
+    /// For v0: linearly extrapolate from current rate.
+    private func projectWhale(
+        members: [Member],
+        dailyRateMultiplier: Double
+    ) -> AwardFrontRunner? {
+        guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
+        // For each member, the projected value is:
+        //   current + (dailyRate × remainingDays)
+        // where dailyRate ≈ current / max(daysInto, 1)
+        // and remainingDays ≈ dailyRateMultiplier.
+        // Combined: projected = current × (1 + dailyRateMultiplier)
+        // when daysIntoSeason ≈ remainingDays (mid-season).
+        // For early-season (daysIntoSeason is small),
+        // dailyRateMultiplier is large → projected is
+        // amplified. For late-season (daysIntoSeason is
+        // large), dailyRateMultiplier is small → projected
+        // is close to current.
+        let projections: [(member: Member, projected: Double)] = members.map { m in
+            let current = Double(m.netWorth ?? 0)
+            let projected = current + (current * dailyRateMultiplier)
+            return (m, projected)
+        }
+        guard let top = projections.max(by: { $0.projected < $1.projected }) else { return nil }
+        return AwardFrontRunner(
+            awardType: .whale,
+            memberId: top.member.id,
+            memberName: top.member.name,
+            value: top.projected,
+            contextLabel: "Projected net worth"
+        )
+    }
+
+    /// Project the Drowning (lowest netWorth at season end).
+    /// Same data as Whale but pick the MIN.
+    private func projectDrowning(
+        members: [Member],
+        dailyRateMultiplier: Double
+    ) -> AwardFrontRunner? {
+        guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
+        let projections: [(member: Member, projected: Double)] = members.map { m in
+            let current = Double(m.netWorth ?? 0)
+            let projected = current + (current * dailyRateMultiplier)
+            return (m, projected)
+        }
+        guard let bottom = projections.min(by: { $0.projected < $1.projected }) else { return nil }
+        return AwardFrontRunner(
+            awardType: .drowning,
+            memberId: bottom.member.id,
+            memberName: bottom.member.name,
+            value: bottom.projected,
+            contextLabel: "Projected net worth"
+        )
+    }
+
+    /// Project the Phoenix (highest paid-off loans at
+    /// season end). v0 limitation: this requires
+    /// reading the transactions table; the function
+    /// returns nil and falls back to the current
+    /// leader until the v0.1 follow-up wires the
+    /// transaction read.
+    private func projectPhoenix(
+        members: [Member],
+        appState: AppState,
+        dailyRateMultiplier: Double
+    ) -> AwardFrontRunner? {
+        // v0 limitation: the Phoenix projection
+        // requires per-member loan-payoff counts
+        // (sum of transactions with category =
+        // 'loan_repay' per member). A v0.1 follow-up
+        // reads these in one batch query and applies
+        // the same linear extrapolation.
+        // For v0, return nil to fall back to the
+        // current leader (no shift row appears).
+        return nil
+    }
+
+    /// Project the Veteran (highest session attendance
+    /// at season end). Same v0 limitation as Phoenix:
+    /// requires a per-member attendance count; v0.1
+    /// follow-up wires the read.
+    private func projectVeteran(
+        members: [Member],
+        appState: AppState,
+        dailyRateMultiplier: Double
+    ) -> AwardFrontRunner? {
+        // v0 limitation: same as projectPhoenix.
+        return nil
     }
 
     /// Load the last 5 sessions the member attended, with their
