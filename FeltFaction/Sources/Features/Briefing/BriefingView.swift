@@ -81,56 +81,26 @@ struct BriefingView: View {
                     currentHandSection(for: session)
                 }
 
-                if let broadcast = broadcast {
-                    Section {
-                        if let type = broadcastTypeLabel(broadcast) {
-                            Text(type)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.gold)
-                        }
-                        if let date = session?.date {
-                            HStack {
-                                Image(systemName: "calendar")
-                                Text(date.formatted(date: .complete, time: .shortened))
-                            }
-                        }
-                        if let location = session?.location {
-                            HStack {
-                                Image(systemName: "mappin.and.ellipse")
-                                Text(location)
-                            }
-                        }
-                        if let theme = session?.theme {
-                            HStack {
-                                Image(systemName: "sparkles")
-                                Text(theme)
-                            }
-                        }
-                    } header: {
-                        Text("The House calls.")
-                    }
-                } else if session == nil {
-                    // 2026-06-19: removed the SessionCard
-                    // ("Upcoming session") component. The
-                    // session details (date, time, location,
-                    // theme) are already shown in the
-                    // context card at the top of the seat-
-                    // claim area (rsvpSection), added in the
-                    // v12 commit 17c8f83. Showing them
-                    // again in a separate "Upcoming session"
-                    // section at the bottom was redundant.
-                    // Per the user's explicit request: "you
-                    // were meant to remove the upcoming
-                    // session component as this is now
-                    // redundant." The "No upcoming briefing"
-                    // fallback only shows when there's no
-                    // session at all (no broadcast + no
-                    // session → "the House is patient" message).
-                    Section {
-                        Text("No upcoming briefing. The House is patient.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                // 2026-06-19: removed the dead "The
+                // House calls." broadcast section (gated
+                // by `broadcast != nil`). MainTabView
+                // instantiates BriefingView with
+                // `broadcast: nil` so this branch never
+                // rendered. The duplicated date/location/
+                // theme rows also lived here, but they're
+                // already shown in the rsvpSection
+                // context card. The "No upcoming
+                // briefing" fallback (else branch) was
+                // removed for the same reason — it gated
+                // on `broadcast == nil && session == nil`,
+                // never reachable in the current app.
+                //
+                // If a future deep-link path needs to
+                // surface a broadcast type or Felty body,
+                // the context card inside rsvpSection is
+                // the natural home — it can grow an
+                // `if let broadcast = broadcast` branch
+                // without re-introducing this section.
 
                 if let session = session {
                     attendeesSection(for: session)
@@ -298,46 +268,84 @@ struct BriefingView: View {
                 members[record.memberId]
             }
 
-            VStack(alignment: .leading, spacing: 16) {
-                // Session details context card. Shows
-                // the upcoming session's date, time,
-                // location, and theme inline — gives
-                // the member context on what they're
-                // claiming for BEFORE the seat-claim
-                // CTA. The card is small (caption
-                // typography) but information-dense.
-                VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
+                // 2026-06-19 info-card redesign (v2)
+                // per the user's "doesn't look clean,
+                // spacing is off" feedback. The v1
+                // design (commit 17c8f83) had:
+                //   - 6pt between rows (too tight)
+                //   - caption typography (too small)
+                //   - date + location in one HStack
+                //     (squeezed long location names)
+                //   - a card background (.04 white +
+                //     10pt corner radius) that competed
+                //     with the hero below
+                //   - NO bottom margin → the hero title
+                //     crashed into the card (~6pt gap)
+                //
+                // The v2 design:
+                //   1. Theme: title3.semibold (visual
+                //      prominence for the session name)
+                //      — wraps to 2 lines instead of
+                //      truncating
+                //   2. Date + location on separate lines
+                //      as subheadline (each row gets its
+                //      own Label = icon + text)
+                //   3. Icons sit in a 16pt frame so the
+                //      calendar/mappin baselines align
+                //   4. No card background — a 28pt×2pt
+                //      gold accent line is the visual
+                //      "this is the context"
+                //   5. 16pt padding all sides, 10pt
+                //      between rows INSIDE the card
+                //   6. **20pt below the card** so the
+                //      hero has breathing room — this
+                //      is the actual fix for "spacing
+                //      is off"
+                VStack(alignment: .leading, spacing: 10) {
+                    Rectangle()
+                        .fill(Color.gold)
+                        .frame(width: 28, height: 2)
                     if let theme = session.theme {
                         Text(theme)
-                            .font(.headline.weight(.semibold))
+                            .font(.title3.weight(.semibold))
                             .foregroundStyle(.primary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack(spacing: 12) {
+                    Label {
+                        Text(session.date.formatted(date: .abbreviated, time: .shortened))
+                            .monospacedDigit()
+                    } icon: {
+                        Image(systemName: "calendar")
+                            .foregroundStyle(.gold)
+                            .frame(width: 16)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    if let location = session.location {
                         Label {
-                            Text(session.date.formatted(date: .abbreviated, time: .shortened))
-                                .monospacedDigit()
+                            Text(location)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                         } icon: {
-                            Image(systemName: "calendar")
+                            Image(systemName: "mappin.and.ellipse")
+                                .foregroundStyle(.gold)
+                                .frame(width: 16)
                         }
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        if let location = session.location {
-                            Label {
-                                Text(location)
-                                    .lineLimit(1)
-                            } icon: {
-                                Image(systemName: "mappin.and.ellipse")
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
                     }
                 }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 12)
+                .padding(.vertical, 16)
+                .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.04))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                // 20pt of breathing room below the
+                // info card so the hero title ("Tonight
+                // at the House") has visual separation.
+                // Without this, the hero crashes into
+                // the card and the layout feels cramped.
+                .padding(.bottom, 20)
 
                 // Hero title + cap status
                 VStack(alignment: .leading, spacing: 4) {
@@ -1033,14 +1041,14 @@ struct BriefingView: View {
         }
     }
 
-    private func broadcastTypeLabel(_ broadcast: Broadcast) -> String? {
-        switch broadcast.type {
-        case "briefing": return "BRIEFING"
-        case "reminder": return "REMINDER"
-        case "recap": return "RECAP"
-        default: return nil
-        }
-    }
+    // 2026-06-19: removed the broadcastTypeLabel
+    // function. Dead code — paired with the removed
+    // broadcast section. The function had no callers
+    // after the section was deleted. If a future
+    // broadcast deep-link path needs type
+    // classification (briefing / reminder / recap),
+    // a one-line switch at the call site is clearer
+    // than a dedicated helper for 3 enum cases.
 
     private func load() async {
         isLoading = true
