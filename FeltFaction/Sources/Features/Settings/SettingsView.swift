@@ -260,13 +260,42 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func memberCapStepper(for active: Season) -> some View {
+        // 2026-06-19 fix: read from `appState.activeSeason`
+        // directly instead of the local `active` parameter.
+        // The previous version's binding was `get: { active
+        // .resolvedMemberCap }` — `active` is a parameter
+        // snapshot, so when `updateMemberCap` writes to
+        // Supabase and `loadActiveSeason` updates the
+        // @State `appState.activeSeason`, the LOCAL `active`
+        // doesn't change. The Stepper's `get` keeps returning
+        // the stale value, the displayed number doesn't
+        // refresh, and the + / - buttons look broken (the
+        // write actually succeeds — Supabase has the new
+        // value — but the user sees no UI feedback).
+        //
+        // The fix: bind to `appState.activeSeason?` (the
+        // @State, not the parameter). On re-render after
+        // `loadActiveSeason` updates, the binding returns
+        // the fresh value.
+        //
+        // The `set` closure also reads from `appState
+        // .activeSeason?` for the same reason (the parameter
+        // is stale; the @State is the source of truth).
+        //
+        // Pair change: the matching Supabase RLS policy was
+        // added in the prior SQL — "admins can update seasons".
+        // Without that policy, the `set` Task's
+        // `updateMemberCap` call would 401 at the PostgREST
+        // layer. Both fixes are needed for the + / - to
+        // visibly work.
         Stepper(value: Binding(
-            get: { active.resolvedMemberCap },
+            get: { appState.activeSeason?.resolvedMemberCap ?? active.resolvedMemberCap },
             set: { newValue in
+                guard let live = appState.activeSeason else { return }
                 Task {
                     do {
                         try await appState.updateMemberCap(
-                            seasonId: active.id,
+                            seasonId: live.id,
                             newCap: newValue
                         )
                     } catch {
@@ -278,7 +307,7 @@ struct SettingsView: View {
             HStack {
                 Text("Member cap")
                 Spacer()
-                Text("\(active.resolvedMemberCap)")
+                Text("\(appState.activeSeason?.resolvedMemberCap ?? active.resolvedMemberCap)")
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
