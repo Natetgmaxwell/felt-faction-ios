@@ -1565,6 +1565,26 @@ final class AppState {
     /// new season as active. A v0.1 follow-up could
     /// add a "create and activate" toggle.
     ///
+    /// **2026-06-19 season-creation-error fix:** the
+    /// prior version didn't write `start_at` or
+    /// `end_at` to the INSERT payload. The schema
+    /// marks both as non-null (per the v1 plan), so
+    /// the INSERT failed with "null value in column
+    /// 'start_at' of relation 'seasons' violates
+    /// not-null constraint". The fix: compute
+    /// startAt + endAt inside this method based
+    /// on the lengthDays value.
+    ///
+    /// **The "annually = new year" rule (per the
+    /// user, 2026-06-19):** when lengthDays == 365
+    /// (the "Annually" picker option), the season
+    /// starts on Jan 1 — the upcoming Jan 1 if
+    /// today's past it, or this year's Jan 1 if
+    /// we're on/before it. For other lengths
+    /// (Quarterly 90, Biannually 180, Custom), the
+    /// season starts today. endAt = startAt +
+    /// lengthDays either way.
+    ///
     /// Throws on Supabase errors (RLS, missing
     /// column, etc). The form surfaces the error
     /// inline.
@@ -1595,16 +1615,60 @@ final class AppState {
         // pattern as the Season model's CodingKeys
         // (which maps lengthDays → length_days for
         // decoding).
+        //
+        // 2026-06-19 fix v2: added startAt + endAt
+        // (the v13 commit was missing both — the
+        // schema is non-null for both, the INSERT
+        // failed with not-null violation). The
+        // CodingKeys map startAt → start_at,
+        // endAt → end_at.
+        let calendar = Calendar.current
+        let now = Date()
+        let startAt: Date
+        if lengthDays == 365 {
+            // Annual: start on Jan 1 (the upcoming
+            // Jan 1 if today's past it, or this
+            // year's Jan 1 if we're on/before it).
+            // Per the user's design intent (2026-06-19):
+            // "obviously if the user picks annually
+            // the season starts on the new year."
+            let year = calendar.component(.year, from: now)
+            var components = DateComponents()
+            components.year = year
+            components.month = 1
+            components.day = 1
+            let jan1OfCurrentYear = calendar.date(from: components) ?? now
+            if jan1OfCurrentYear > now {
+                // On or before Jan 1 of current year
+                // → use this year's Jan 1 (upcoming
+                // or today)
+                startAt = jan1OfCurrentYear
+            } else {
+                // Past Jan 1 → use next year's Jan 1
+                // (upcoming)
+                startAt = calendar.date(byAdding: .year, value: 1, to: jan1OfCurrentYear) ?? now
+            }
+        } else {
+            // Quarterly / Biannually / Custom:
+            // start today. The v0.1 follow-up is
+            // a custom start-date picker.
+            startAt = now
+        }
+        let endAt = calendar.date(byAdding: .day, value: lengthDays, to: startAt) ?? startAt
         struct SeasonCreate: Encodable {
             let number: Int
             let name: String?
             let lengthDays: Int
             let startingChipAllocation: Int
             let status: String
+            let startAt: Date
+            let endAt: Date
             enum CodingKeys: String, CodingKey {
                 case number, name, status
                 case lengthDays = "length_days"
                 case startingChipAllocation = "starting_chip_allocation"
+                case startAt = "start_at"
+                case endAt = "end_at"
             }
         }
         try await authService.client
@@ -1614,7 +1678,9 @@ final class AppState {
                 name: name,
                 lengthDays: lengthDays,
                 startingChipAllocation: startingChipAllocation,
-                status: "pending"
+                status: "pending",
+                startAt: startAt,
+                endAt: endAt
             ))
             .execute()
 
