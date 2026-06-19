@@ -233,7 +233,98 @@ struct BriefingView: View {
             //     `Section` so the List behavior
             //     (separators, scrolling, group
             //     insets) is unchanged
+            // 2026-06-18 v12 redesign (third pass): names
+            // UNDER the seat icons. Per the user's
+            // design direction: "what happens if we
+            // put the first names of all the people
+            // who have claimed seats under the seat
+            // icons themselves. I think this might
+            // work well." Each filled chair now shows
+            // the member's first name below the
+            // chair icon (small caption). Empty chairs
+            // show no caption. The chair → name
+            // mapping is sorted by confirmedAt ASC
+            // (earliest claimer gets the leftmost
+            // chair).
+            //
+            // The 2026-06-18 v12 design also adds the
+            // session details (date, time, location,
+            // theme) to the seat-claim area — per
+            // the user: "the details for the upcoming
+            // session (such as date, time, location,
+            // name) should be in the clain your seat
+            // model—to give the member more context
+            // on what they are claiming their seat
+            // for." The session-card was previously
+            // BELOW the seat-claim hero; the user
+            // might claim before seeing the details.
+            // The fix: a context card at the top of
+            // the rsvpSection shows date / time /
+            // location / theme inline, before the
+            // chair row.
+            //
+            // The sorted attendance (for the chair →
+            // name mapping):
+            let sortedAttendance = attendance
+                .filter { $0.status == .confirmed || $0.status == .checkedIn }
+                .sorted { lhs, rhs in
+                    // Earliest claimer first (leftmost
+                    // chair). confirmedAt is optional
+                    // (the schema allows null); fall
+                    // back to createdAt; fall back to
+                    // a stable member id tiebreaker.
+                    let lhsTime = lhs.confirmedAt ?? lhs.createdAt ?? Date.distantPast
+                    let rhsTime = rhs.confirmedAt ?? rhs.createdAt ?? Date.distantPast
+                    if lhsTime != rhsTime {
+                        return lhsTime < rhsTime
+                    }
+                    return lhs.memberId.uuidString < rhs.memberId.uuidString
+                }
+            let chairMembers = sortedAttendance.compactMap { record -> Member? in
+                members[record.memberId]
+            }
+
             VStack(alignment: .leading, spacing: 16) {
+                // Session details context card. Shows
+                // the upcoming session's date, time,
+                // location, and theme inline — gives
+                // the member context on what they're
+                // claiming for BEFORE the seat-claim
+                // CTA. The card is small (caption
+                // typography) but information-dense.
+                VStack(alignment: .leading, spacing: 6) {
+                    if let theme = session.theme {
+                        Text(theme)
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    HStack(spacing: 12) {
+                        Label {
+                            Text(session.date.formatted(date: .abbreviated, time: .shortened))
+                                .monospacedDigit()
+                        } icon: {
+                            Image(systemName: "calendar")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        if let location = session.location {
+                            Label {
+                                Text(location)
+                                    .lineLimit(1)
+                            } icon: {
+                                Image(systemName: "mappin.and.ellipse")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+
                 // Hero title + cap status
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Tonight at the House")
@@ -247,23 +338,53 @@ struct BriefingView: View {
                 }
 
                 // Chairs filling the available width.
-                // Each chair is `.frame(maxWidth: .infinity)`
-                // so the HStack distributes the width
-                // equally across all chairs. The
-                // available width on a standard iPhone
-                // is ~360pt, divided by 12 chairs = ~30pt
-                // per chair; divided by 8 (a smaller
-                // cap) = ~45pt per chair. The chair.fill
-                // glyph at size 30 fits comfortably in
-                // both.
-                HStack(spacing: 4) {
+                // Each chair is `.frame(maxWidth:
+                // .infinity)` so the HStack distributes
+                // the width equally across all chairs.
+                // For filled chairs (index <
+                // confirmedCount), the member's first
+                // name appears BELOW the chair icon
+                // (v12 third-pass redesign). Empty
+                // chairs show no name.
+                HStack(alignment: .top, spacing: 4) {
                     ForEach(0..<maxAttendees, id: \.self) { index in
-                        Image(systemName: "chair.fill")
-                            .font(.system(size: 30, weight: .medium))
-                            .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
-                            .scaleEffect(index < confirmedCount ? 1.0 : 0.95)
-                            .frame(maxWidth: .infinity)
-                            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
+                        VStack(spacing: 4) {
+                            Image(systemName: "chair.fill")
+                                .font(.system(size: 30, weight: .medium))
+                                .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
+                                .scaleEffect(index < confirmedCount ? 1.0 : 0.95)
+                                .frame(maxWidth: .infinity)
+                                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
+                            // First name caption (filled
+                            // chairs only). Truncated to
+                            // 6 chars + "…" so long names
+                            // don't overflow the 30pt
+                            // chair slot. The truncation
+                            // is a v0 limitation — a
+                            // v0.1 follow-up could use
+                            // .minimumScaleFactor or a
+                            // tooltip on long press.
+                            if index < chairMembers.count {
+                                let fullName = chairMembers[index].name
+                                let firstName = fullName.components(separatedBy: " ").first ?? fullName
+                                let truncated = firstName.count > 6
+                                    ? String(firstName.prefix(6)) + "…"
+                                    : firstName
+                                Text(truncated)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.gold)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                // Empty chair — invisible
+                                // caption to preserve the
+                                // row's vertical layout.
+                                Text(" ")
+                                    .font(.caption2)
+                                    .opacity(0)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
                     }
                 }
                 .padding(.vertical, 8)
