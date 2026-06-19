@@ -389,7 +389,46 @@ struct BriefingView: View {
                     return lhs.memberId.uuidString < rhs.memberId.uuidString
                 }
             let chairMembers = sortedAttendance.compactMap { record -> Member? in
+                // 2026-06-20: defensive fallback. The
+                // `members` dict is loaded by `load()`
+                // from `adminService.listMembers()`. If
+                // that query fails (silently caught by
+                // the `// Best effort` block), the dict
+                // is empty — even for the signed-in
+                // user's own row. Without the fallback,
+                // the chair is empty after a close +
+                // reopen (the user reported this
+                // 2026-06-20, misdiagnosing it as "the
+                // action isn't being stored in the
+                // database" — the DB DOES have the row,
+                // but the iOS app's local state shows
+                // empty chairs).
+                //
+                // The fallback: if the members dict
+                // doesn't have the member for this
+                // record, use `appState.currentMember`
+                // if the record IS the signed-in user
+                // (i.e., the user just claimed their own
+                // seat). Other members' rows still show
+                // empty chairs in this case (we don't
+                // have their data), but the user's own
+                // chair fills correctly.
+                //
+                // The deeper fix (per the supabase-swift
+                // 4603 PR #822 follow-up): the iOS app
+                // needs to check `session.isExpired`
+                // and refresh on app launch. The local
+                // session is emitted regardless of
+                // validity per the 4603 opt-in; an
+                // expired session returns 401 for RLS
+                // queries, which causes the load() to
+                // fail. v0.1 follow-up: add the session-
+                // refresh check in OnboardingView's
+                // auth-state machine.
                 members[record.memberId]
+                    ?? (record.memberId == appState.currentMember?.id
+                        ? appState.currentMember
+                        : nil)
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -1316,7 +1355,29 @@ struct BriefingView: View {
                 }
             }
         } catch {
-            // Best effort
+            // 2026-06-20: surface the error. The
+            // previous `// Best effort` silently
+            // swallowed any failure — including the
+            // 4603 follow-up case (expired local
+            // session, RLS queries return 401, the
+            // `members` dict is empty, the chair is
+            // empty after a close + reopen). The user
+            // misdiagnosed this as "the action isn't
+            // being stored in the database" (it IS —
+            // the DB has the row, verified
+            // 2026-06-20 at updated_at
+            // 2026-06-19 23:39:34).
+            //
+            // The fix: print the error so the user
+            // can see it in the xcode console (same
+            // pattern as the rsvp() error surfacing
+            // in `AppState`). A v0.1 follow-up could
+            // also surface via
+            // `appState.lastAuthError` + a briefing
+            // error banner, but the console print
+            // is the immediate ship-this-debug
+            // signal.
+            print("[BriefingView] load() failed: \(error.localizedDescription)")
         }
     }
 }
