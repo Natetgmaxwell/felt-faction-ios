@@ -840,17 +840,48 @@ final class AppState {
             let season_id: UUID?
         }
         do {
-            async let attendanceTask = authService.client
+            // 2026-06-18 v13 follow-up: replaced the
+            // prior `async let attendanceTask = ...
+            // .execute()` pattern with sequential
+            // `try await ... .execute().value`.
+            //
+            // Why: the async let pattern was failing
+            // with "Cannot convert value of type
+            // 'Void' to specified type '[AttendanceRow]'"
+            // because `async let x = client...execute()`
+            // without an explicit type annotation
+            // infers T = Void for the
+            // PostgrestResponseBuilder<T>. The result:
+            // `attendanceTask.value` was `Void`, not
+            // `[AttendanceRow]`.
+            //
+            // The sequential pattern is cleaner — it
+            // reads `.execute().value` directly, which
+            // forces the type inference to `[AttendanceRow]`
+            // (the type of the `let attendance` binding).
+            // Trade-off: 2 sequential round-trips instead
+            // of 1 in parallel. The latency difference
+            // is ~50-100ms (small queries on indexed
+            // columns). The correctness gain is worth it.
+            //
+            // (The alternative — keep async let with
+            // explicit PostgrestResponseBuilder<[AttendanceRow]>
+            // type annotations — is more verbose and
+            // harder to read. Sequential await is the
+            // codebase's preferred pattern for this
+            // size of query per loadAwardFrontRunners
+            // + loadWithdrawalLedger.)
+            let attendance: [AttendanceRow] = try await authService.client
                 .from("event_attendance")
                 .select("member_id, event_id")
                 .in("status", values: ["confirmed", "checked_in"])
                 .execute()
-            async let eventsTask = authService.client
+                .value
+            let events: [EventRow] = try await authService.client
                 .from("events")
                 .select("id, season_id")
                 .execute()
-            let attendance: [AttendanceRow] = try await attendanceTask.value
-            let events: [EventRow] = try await eventsTask.value
+                .value
 
             // Filter to events in the target season
             let seasonEvents: Set<UUID> = Set(events
