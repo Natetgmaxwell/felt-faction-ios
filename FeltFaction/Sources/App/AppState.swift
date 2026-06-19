@@ -770,6 +770,103 @@ final class AppState {
     /// admin-triggered Edge Function or a SQL trigger
     /// on season close). The iOS app only reads. If
     /// the table is empty (no season has ended yet),
+    /// 2026-06-18 v13: per-member loan repayment totals
+    /// for the Phoenix projection. Same query shape as
+    /// the existing AppState methods (loadAwardFrontRunners,
+    /// loadWithdrawalLedger, etc) — owns the Supabase
+    /// access so the StandingsViewModel doesn't need
+    /// to reach into authService (which is private).
+    ///
+    /// Returns `[UUID: Int]` (member_id → total loan
+    /// repayment amount in CC) for the given season.
+    /// Loan repayments are stored as negative amounts
+    /// in the transactions table; we use abs() so the
+    /// count is positive.
+    ///
+    /// On Supabase error, prints to stdout + returns
+    /// an empty dict (graceful degradation — the v12
+    /// projection falls back to the current leader
+    /// when the query fails).
+    ///
+    /// The StandingsViewModel's projectPhoenix() calls
+    /// this. The ownership boundary (AppState owns
+    /// Supabase access, ViewModel owns presentation)
+    /// follows the existing codebase pattern
+    /// (loadAwardFrontRunners, loadWithdrawalLedger).
+    func loadLoanRepaymentTotals(seasonId: UUID) async -> [UUID: Int] {
+        struct TxnRow: Codable {
+            let member_id: UUID
+            let amount: Int
+        }
+        do {
+            let rows: [TxnRow] = try await authService.client
+                .from("transactions")
+                .select("member_id, amount")
+                .eq("season_id", value: seasonId.uuidString)
+                .eq("category", value: "loan_repayment")
+                .execute()
+                .value
+            var totals: [UUID: Int] = [:]
+            for row in rows {
+                totals[row.member_id, default: 0] += abs(row.amount)
+            }
+            return totals
+        } catch {
+            print("[AppState.loadLoanRepaymentTotals] failed: \(error.localizedDescription)")
+            return [:]
+        }
+    }
+
+    /// 2026-06-18 v13: per-member session attendance
+    /// counts for the Veteran projection. Counts
+    /// confirmed/checkedIn event_attendance rows
+    /// for events within the given season.
+    ///
+    /// Returns `[UUID: Int]` (member_id → sessions
+    /// attended count). Same error handling as
+    /// loadLoanRepaymentTotals (print + return [:]).
+    ///
+    /// The join is client-side (event_attendance
+    /// doesn't have season_id, but events does —
+    /// same pattern as loadAwardFrontRunners' veteran
+    /// query).
+    func loadAttendanceCounts(seasonId: UUID) async -> [UUID: Int] {
+        struct AttendanceRow: Codable {
+            let member_id: UUID
+            let event_id: UUID
+        }
+        struct EventRow: Codable {
+            let id: UUID
+            let season_id: UUID?
+        }
+        do {
+            async let attendanceTask = authService.client
+                .from("event_attendance")
+                .select("member_id, event_id")
+                .in("status", values: ["confirmed", "checked_in"])
+                .execute()
+            async let eventsTask = authService.client
+                .from("events")
+                .select("id, season_id")
+                .execute()
+            let attendance: [AttendanceRow] = try await attendanceTask.value
+            let events: [EventRow] = try await eventsTask.value
+
+            // Filter to events in the target season
+            let seasonEvents: Set<UUID> = Set(events
+                .filter { $0.season_id == seasonId }
+                .map { $0.id })
+            var counts: [UUID: Int] = [:]
+            for row in attendance where seasonEvents.contains(row.event_id) {
+                counts[row.member_id, default: 0] += 1
+            }
+            return counts
+        } catch {
+            print("[AppState.loadAttendanceCounts] failed: \(error.localizedDescription)")
+            return [:]
+        }
+    }
+
     func loadAwardHistory() async -> [PermanentAward] {
         do {
             // Get the season_awards rows, newest first.

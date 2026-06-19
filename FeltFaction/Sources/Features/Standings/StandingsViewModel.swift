@@ -59,7 +59,7 @@ final class StandingsViewModel {
     // projection (e.g., median rate over the last 5
     // sessions, weighted by session-level buy-in
     // volatility), add a confidence interval, etc.
-    var projectedWinners: [SeasonAward.AwardType: AwardFrontRunner?] = [:] / 100
+    var projectedWinners: [SeasonAward.AwardType: AwardFrontRunner?] = [:]  // 2026-06-18 v13: removed stray "/ 100" artifact
 
     // 2026-06-18 v10: the season-end "permanent" awards
     // (the hall of fame). The user's design: "the whale
@@ -146,29 +146,47 @@ final class StandingsViewModel {
             // animation on the new leader's name
             // (the v12 micro-interaction).
             //
-            // v12 follow-up: Phoenix + Veteran projections
-            // are now async (per-member transaction +
-            // attendance queries). Use async let to
-            // fetch them in parallel with the Whale +
-            // Drowning sync projection.
+            // v13 follow-up (this commit): the
+            // Phoenix + Veteran query logic moved to
+            // AppState (loadLoanRepaymentTotals +
+            // loadAttendanceCounts) so the view model
+            // doesn't reach into authService (which
+            // is private). The AppState methods own
+            // the Supabase access; this method owns
+            // the math + the presentation.
+            //
+            // Phoenix + Veteran fetches run in
+            // parallel (async let) to keep total
+            // latency low.
             if let appState = self.appState,
                let season = self.activeSeason {
-                async let phoenixTask = projectPhoenix(
+                async let loanTotals = appState.loadLoanRepaymentTotals(seasonId: season.id)
+                async let attendanceCounts = appState.loadAttendanceCounts(seasonId: season.id)
+
+                let now = Date()
+                let totalDays = max(1, Calendar.current.dateComponents([.day], from: season.startAt, to: season.endAt).day ?? 1)
+                let daysIntoSeason = max(0, Calendar.current.dateComponents([.day], from: season.startAt, to: now).day ?? 0)
+                let remainingDays = max(0, totalDays - daysIntoSeason)
+                let dailyRateMultiplier = remainingDays > 0
+                    ? Double(remainingDays) / Double(max(daysIntoSeason, 1))
+                    : 0.0
+
+                let phoenixProjected = projectPhoenix(
                     members: self.leaderboard,
-                    appState: appState,
-                    dailyRateMultiplier: 0  // placeholder, replaced below
+                    loanTotals: loanTotals,
+                    dailyRateMultiplier: dailyRateMultiplier
                 )
-                async let veteranTask = projectVeteran(
+                let veteranProjected = projectVeteran(
                     members: self.leaderboard,
-                    appState: appState,
-                    dailyRateMultiplier: 0  // placeholder, replaced below
+                    attendanceCounts: attendanceCounts,
+                    dailyRateMultiplier: dailyRateMultiplier
                 )
-                self.projectedWinners = await computeProjectedWinners(
+                self.projectedWinners = computeProjectedWinners(
                     currentFrontRunners: self.awardFrontRunners,
                     season: season,
                     members: self.leaderboard,
-                    phoenixProjected: phoenixTask,
-                    veteranProjected: veteranTask
+                    phoenixProjected: phoenixProjected,
+                    veteranProjected: veteranProjected
                 )
             }
         } catch {
@@ -326,46 +344,17 @@ final class StandingsViewModel {
     /// v0 limitation; this v12 follow-up wires the read.)
     private func projectPhoenix(
         members: [Member],
-        appState: AppState,
+        loanTotals: [UUID: Int],
         dailyRateMultiplier: Double
-    ) async -> AwardFrontRunner? {
+    ) -> AwardFrontRunner? {
         guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
 
-        // Per-member loan repayment totals (sum of
-        // loan_repayment transactions). The Phoenix is
-        // "paid off a loan with interest" — the
-        // accrued interest is the metric. We use the
-        // absolute count for the projection (more
-        // loan repayments = better Phoenix performance).
-        struct TxnRow: Codable {
-            let member_id: UUID
-            let amount: Int
-        }
-        guard let season = appState.activeSeason else { return nil }
-        let rows: [TxnRow]
-        do {
-            rows = try await appState.authService.client
-                .from("transactions")
-                .select("member_id, amount")
-                .eq("season_id", value: season.id.uuidString)
-                .eq("category", value: "loan_repayment")
-                .execute()
-                .value
-        } catch {
-            print("[projectPhoenix] query failed: \(error.localizedDescription)")
-            return nil
-        }
-
-        var totals: [UUID: Int] = [:]
-        for row in rows {
-            totals[row.member_id, default: 0] += abs(row.amount)
-        }
-
-        // Project each member's loan-repayment count
-        // forward at the season-to-date rate:
+        // The query is now owned by AppState
+        // (loadLoanRepaymentTotals); this function just
+        // applies the linear extrapolation formula:
         //   projected = current × (1 + dailyRateMultiplier)
         let projections: [(member: Member, projected: Double)] = members.map { m in
-            let current = Double(totals[m.id] ?? 0)
+            let current = Double(loanTotals[m.id] ?? 0)
             let projected = current + (current * dailyRateMultiplier)
             return (m, projected)
         }
@@ -386,61 +375,17 @@ final class StandingsViewModel {
     /// limitation; this v12 follow-up wires the read.)
     private func projectVeteran(
         members: [Member],
-        appState: AppState,
+        attendanceCounts: [UUID: Int],
         dailyRateMultiplier: Double
-    ) async -> AwardFrontRunner? {
+    ) -> AwardFrontRunner? {
         guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
 
-        // Per-member attendance count (confirmed/checkedIn
-        // rows in event_attendance for this season).
-        // Note: for v0 the season filter on
-        // event_attendance is via the events table
-        // (event_attendance.event_id → events.season_id).
-        // We join client-side: fetch attendance rows
-        // with their event_id, fetch events with their
-        // season_id, group by member within the active
-        // season.
-        struct AttendanceRow: Codable {
-            let member_id: UUID
-            let event_id: UUID
-        }
-        struct EventRow: Codable {
-            let id: UUID
-            let season_id: UUID?
-        }
-        guard let season = appState.activeSeason else { return nil }
-        let attendance: [AttendanceRow]
-        let events: [EventRow]
-        do {
-            async let attendanceTask = appState.authService.client
-                .from("event_attendance")
-                .select("member_id, event_id")
-                .in("status", values: ["confirmed", "checked_in"])
-                .execute()
-            async let eventsTask = appState.authService.client
-                .from("events")
-                .select("id, season_id")
-                .execute()
-            attendance = try await attendanceTask.value
-            events = try await eventsTask.value
-        } catch {
-            print("[projectVeteran] query failed: \(error.localizedDescription)")
-            return nil
-        }
-
-        // Map event_id → season_id, then filter to active season
-        let seasonEvents: Set<UUID> = Set(events
-            .filter { $0.season_id == season.id }
-            .map { $0.id })
-        var counts: [UUID: Int] = [:]
-        for row in attendance where seasonEvents.contains(row.event_id) {
-            counts[row.member_id, default: 0] += 1
-        }
-
-        // Project each member's attendance count forward:
+        // The query is now owned by AppState
+        // (loadAttendanceCounts); this function just
+        // applies the linear extrapolation formula:
         //   projected = current × (1 + dailyRateMultiplier)
         let projections: [(member: Member, projected: Double)] = members.map { m in
-            let current = Double(counts[m.id] ?? 0)
+            let current = Double(attendanceCounts[m.id] ?? 0)
             let projected = current + (current * dailyRateMultiplier)
             return (m, projected)
         }
