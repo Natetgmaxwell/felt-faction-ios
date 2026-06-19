@@ -36,6 +36,33 @@ struct BriefingView: View {
     // backward compatibility with pre-migration seasons).
     private var maxAttendees: Int { appState.activeSeason?.resolvedMemberCap ?? 12 }
 
+    // 2026-06-19: extracted from rsvpSection's local
+    // scope. The body-level gate for currentHandSection
+    // (and cashOutHeroSection, and the "Your bank" hero
+    // callout) needs this — but the local `let` inside
+    // rsvpSection isn't visible from the body. The prior
+    // turn's commit referenced `currentMemberStatus`
+    // at the body level, which failed to compile with:
+    //
+    //   "Cannot find 'currentMemberStatus' in scope"
+    //
+    // (xcodebuild error, line 83 of BriefingView.swift.)
+    //
+    // Fix: a struct-level computed property. Re-derives
+    // on each access (Swift's @State only triggers
+    // re-render when the underlying state actually
+    // changes — the recompute cost is trivial). Both
+    // the body and rsvpSection can read it.
+    private var currentMemberStatus: EventAttendance.Status? {
+        guard let session = session,
+              let memberId = appState.currentMember?.id else { return nil }
+        return attendance.first { record in
+            record.eventId == session.id &&
+            record.memberId == memberId &&
+            (record.status == .confirmed || record.status == .checkedIn || record.status == .waitlist)
+        }?.status
+    }
+
     private let supabase = AppSupabase.client
     private let adminService = AdminService()
 
@@ -83,7 +110,6 @@ struct BriefingView: View {
                    currentMemberStatus != nil {
                     currentHandSection(for: session)
                 }
-
                 // 2026-06-19: removed the dead "The
                 // House calls." broadcast section (gated
                 // by `broadcast != nil`). MainTabView
@@ -252,14 +278,10 @@ struct BriefingView: View {
         }.count
         let waitlistCount = attendance.filter { $0.status == .waitlist }.count
         let isFull = confirmedCount >= maxAttendees
-        let currentMemberStatus: EventAttendance.Status? = {
-            guard let memberId = appState.currentMember?.id else { return nil }
-            return attendance.first { record in
-                record.eventId == session.id &&
-                record.memberId == memberId &&
-                (record.status == .confirmed || record.status == .checkedIn || record.status == .waitlist)
-            }?.status
-        }()
+        // 2026-06-19: `currentMemberStatus` is now a
+        // struct-level computed property (see above).
+        // The local `let` was removed — referencing it
+        // from the body was the prior turn's bug.
         Section {
             // 2026-06-18 v11 redesign (second pass): the
             // seat-claim flow is now the visual focal
