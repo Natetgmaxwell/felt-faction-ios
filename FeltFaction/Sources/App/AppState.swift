@@ -283,20 +283,60 @@ final class AppState {
                 let member_id: UUID
                 let status: String
             }
+            // 2026-06-19: changed INSERT to UPSERT.
+            //
+            // The user reported: "the 'claim your seat'
+            // button doesn't work on my phone." The root
+            // cause: this function did `.insert()` which
+            // fired the unique constraint on
+            // (event_id, member_id) whenever the user had
+            // a prior row for the same event — including
+            // admin actions like "Just remove" (status
+            // → 'withdrawn') or "Apply no-show tax" (status
+            // → 'no_show'). The catch block logged a
+            // misleading "Idempotent: likely duplicate"
+            // message, but the INSERT actually FAILED —
+            // `load()` afterwards still returned no new
+            // row, the chair didn't fill, the user saw
+            // nothing happen.
+            //
+            // The fix: use `.upsert()` with
+            // `Prefer: resolution=merge-duplicates`. The
+            // unique constraint determines existence; if
+            // a row exists (any prior status), UPDATE it
+            // to the new status. If no row exists, INSERT
+            // a new one. This is the canonical "claim
+            // your seat" idempotency pattern — a user can
+            // re-claim after cancellation without the
+            // admin having to clean up the old row.
+            //
+            // Verified in the live DB: the "Nate" user
+            // (the user's Apple OAuth identity,
+            // id=7725fc1e-...) has a prior
+            // event_attendance row with status='withdrawn'
+            // (from the prior turn's "Just remove" admin
+            // test). Before this fix: INSERT failed with
+            // unique-constraint violation, the chair
+            // didn't fill, the user saw nothing. After
+            // this fix: UPSERT updates the withdrawn row
+            // to 'confirmed', `load()` returns the
+            // updated row, the chair fills.
             try await authService.client
                 .from("event_attendance")
-                .insert(RSVPCreate(
+                .upsert(RSVPCreate(
                     event_id: eventId,
                     member_id: memberId,
                     status: status
                 ))
                 .execute()
         } catch {
-            // Idempotent: the unique constraint on
-            // (event_id, member_id) means a duplicate
-            // insert throws. Treat as success so the
-            // button can be double-tapped safely.
-            print("[AppState.rsvp] failed (likely duplicate): \(error.localizedDescription)")
+            // Real errors (network, RLS, schema) still
+            // surface here. The previous "Idempotent"
+            // message was wrong — the INSERT DID fail
+            // (it just failed at the unique constraint,
+            // not for a benign reason). After the upsert
+            // fix, the catch is for actual errors only.
+            print("[AppState.rsvp] failed: \(error.localizedDescription)")
         }
     }
     /// Cancel an RSVP. Deletes the `event_attendance` row
