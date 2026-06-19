@@ -282,14 +282,20 @@ struct ArchiveView: View {
         // querying event_attendance (a v0.1 follow-up
         // — for v0, the filter is no-op if there's
         // no myAttendance list).
+        //
+        // 2026-06-18 v13 build fix v2 (the prior
+        // 89f2212 commit extracted the wrong region
+        // — it pulled sections out of filterSheet
+        // when the error was actually here in
+        // applyFilters). The fix: extract the
+        // my-attendance check into a helper function
+        // so the closure body is a single function
+        // call (the type-checker handles that in
+        // <1 second).
         if myAttendanceOnly,
            let memberId = appState.currentMember?.id {
             filtered = filtered.filter { session in
-                appState.myAttendance.contains { record in
-                    record.eventId == session.id &&
-                    record.memberId == memberId &&
-                    (record.status == .confirmed || record.status == .checkedIn)
-                }
+                isAttendedByMember(session: session, memberId: memberId)
             }
         }
 
@@ -309,6 +315,27 @@ struct ArchiveView: View {
 
     private var hasActiveFilters: Bool {
         seasonFilter != nil || myAttendanceOnly || !searchText.isEmpty
+    }
+
+    // 2026-06-18 v13 build fix v2: extracted from
+    // the inline applyFilters closure. The nested
+    // .filter { session in appState.myAttendance
+    // .contains { record in ... } } expression
+    // was deep enough that the Swift compiler's
+    // type-checker couldn't finish in reasonable
+    // time (the error: "The compiler is unable to
+    // type-check this expression in reasonable
+    // time; try breaking up the expression into
+    // distinct sub-expressions"). Pulling the
+    // contains check into a named helper function
+    // gives the type-checker a flat, simple
+    // expression to handle.
+    private func isAttendedByMember(session: PastSession, memberId: UUID) -> Bool {
+        appState.myAttendance.contains { record in
+            record.eventId == session.id &&
+            record.memberId == memberId &&
+            (record.status == .confirmed || record.status == .checkedIn)
+        }
     }
 
     // 2026-06-18 v12: the filter sheet UI. Modal
