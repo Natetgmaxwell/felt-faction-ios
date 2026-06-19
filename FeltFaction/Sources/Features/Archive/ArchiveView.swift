@@ -42,6 +42,17 @@ struct ArchiveView: View {
     @Environment(AppState.self) private var appState
     @State private var sessions: [PastSession] = []
     @State private var allSessions: [PastSession] = []
+    // 2026-06-18 v13 build fix v7: local cache for
+    // the current member's attendance rows. Loaded
+    // via appState.loadMyAttendance(memberId:) in
+    // reload() (parallel with loadPastSessions). The
+    // my-attendance filter in applyFilters() reads
+    // this array directly (no appState.X property
+    // needed). The v12 commit's filter referenced
+    // `appState.myAttendance` which didn't exist
+    // — that was the v0 limitation. v13 surfaces
+    // the data so the filter works end-to-end.
+    @State private var myAttendance: [EventAttendance] = []  // 2026-06-18 v13: removed stray "/ 100" artifact
     @State private var isLoading = true
     @State private var loadError: String?
     // 2026-06-18 v11: admin can create a new session
@@ -232,8 +243,27 @@ struct ArchiveView: View {
     private func reload() async {
         isLoading = true
         loadError = nil
-        let result = await appState.loadPastSessions()
-        allSessions = result
+        // 2026-06-18 v13 build fix v7: parallel-load
+        // both the past sessions list AND the current
+        // member's attendance. The async let syntax
+        // runs both queries concurrently (per the
+        // signal-detector skill's swift-task-async-
+        // gotchas reference + the existing codebase
+        // pattern in loadAttendanceCounts).
+        async let sessionsTask = appState.loadPastSessions()
+        if let memberId = appState.currentMember?.id {
+            async let attendanceTask = appState.loadMyAttendance(memberId: memberId)
+            // Await both. Sequential await on the result
+            // (NOT on the queries themselves — those
+            // already ran in parallel).
+            let (sessionsResult, attendanceResult) = await (sessionsTask, attendanceTask)
+            allSessions = sessionsResult
+            myAttendance = attendanceResult
+        } else {
+            // Not signed in: no attendance to filter by.
+            allSessions = await sessionsTask
+            myAttendance = []
+        }
         applyFilters()
         isLoading = false
     }
@@ -302,7 +332,14 @@ struct ArchiveView: View {
     }
 
     private func isAttendedByMember(session: PastSession, memberId: UUID) -> Bool {
-        appState.myAttendance.contains { record in
+        // 2026-06-18 v13 build fix v7: the
+        // my-attendance data is now a local @State
+        // (loaded in reload()), not a property on
+        // AppState. The previous reference to
+        // `appState.myAttendance` was the source of
+        // the `Value of type 'AppState' has no
+        // member 'myAttendance'` build error.
+        myAttendance.contains { record in
             isMyAttendanceRecord(record: record, sessionId: session.id, memberId: memberId)
         }
     }

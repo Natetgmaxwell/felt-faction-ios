@@ -830,6 +830,73 @@ final class AppState {
     /// doesn't have season_id, but events does —
     /// same pattern as loadAwardFrontRunners' veteran
     /// query).
+    /// 2026-06-18 v13 build fix v7: per-member
+    /// attendance read for the current member.
+    /// Used by ArchiveView's "only show sessions
+    /// I attended" filter. Returns the list of
+    /// confirmed/checkedIn attendance rows for
+    /// the current member (across ALL events
+    /// — the caller filters further if needed
+    /// by season).
+    ///
+    /// The previous v12 commit's filter logic
+    /// referenced `appState.myAttendance` which
+    /// didn't exist — the v0 limitation was
+    /// "filter is no-op if there's no
+    /// myAttendance list." This method
+    /// surfaces the data so the filter works
+    /// end-to-end.
+    ///
+    /// Returns `[]` on Supabase error (graceful
+    /// degradation — the filter just becomes
+    /// a no-op if the load fails, same as the
+    /// v0 behavior).
+    func loadMyAttendance(memberId: UUID) async -> [EventAttendance] {
+        struct AttendanceRow: Codable {
+            let id: UUID
+            let event_id: UUID
+            let member_id: UUID
+            let status: String
+            let confirmed_at: Date?
+            let confirmed_via: String?
+            let notes: String?
+            let created_at: Date?
+            let updated_at: Date?
+        }
+        do {
+            let rows: [AttendanceRow] = try await authService.client
+                .from("event_attendance")
+                .select("id, event_id, member_id, status, confirmed_at, confirmed_via, notes, created_at, updated_at")
+                .eq("member_id", value: memberId.uuidString)
+                .in("status", values: ["confirmed", "checked_in"])
+                .execute()
+                .value
+            // Decode the JSON status strings into the
+            // enum cases. The query returns "confirmed" /
+            // "checked_in" / "no_show" / "withdrawn" /
+            // "invited" — only confirmed + checkedIn
+            // are returned by the filter, but the
+            // decode is exhaustive for safety.
+            return rows.compactMap { row in
+                guard let status = EventAttendance.Status(rawValue: row.status) else { return nil }
+                return EventAttendance(
+                    id: row.id,
+                    memberId: row.member_id,
+                    eventId: row.event_id,
+                    status: status,
+                    confirmedAt: row.confirmed_at,
+                    confirmedVia: row.confirmed_via,
+                    notes: row.notes,
+                    createdAt: row.created_at,
+                    updatedAt: row.updated_at
+                )
+            }
+        } catch {
+            print("[AppState.loadMyAttendance] failed: \(error.localizedDescription)")
+            return []
+        }
+    }
+
     func loadAttendanceCounts(seasonId: UUID) async -> [UUID: Int] {
         struct AttendanceRow: Codable {
             let member_id: UUID
