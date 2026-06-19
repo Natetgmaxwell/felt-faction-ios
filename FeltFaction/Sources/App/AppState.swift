@@ -1433,6 +1433,18 @@ final class AppState {
     /// withdraw so the briefing's netWorth sub-stat
     /// is up to date.
     func refreshCurrentMember() async {
+        // 2026-06-20: refresh the session first
+        // (per the 4603 follow-up — the supabase-
+        // swift PR #822 caveat about
+        // `session.isExpired`). Cheap if already
+        // valid (just a Bool check); required if
+        // the local session is expired (one
+        // network round-trip to get a fresh
+        // access token from the refresh token).
+        // After this, the iOS client's
+        // `currentSession` is updated, RLS
+        // queries return the correct rows.
+        await ensureValidSession()
         guard let memberId = currentMember?.id else { return }
         do {
             let refreshed: Member = try await authService.client
@@ -1445,6 +1457,66 @@ final class AppState {
             currentMember = refreshed
         } catch {
             print("[AppState.refreshCurrentMember] failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// 2026-06-20: refresh the local session if it's
+    /// expired. The 4603 supabase-swift PR #822
+    /// caveat (verified at AuthClient.swift:1431):
+    /// "If you rely on the initial session to opt
+    /// users in, you need to add an additional check
+    /// for `session.isExpired` in the session." The
+    /// 4603 opt-in (commit d4bc5b7) makes the local
+    /// session emit regardless of validity. On a
+    /// force-close + reopen, the local session might
+    /// be expired — `auth.uid()` is null, every
+    /// RLS-gated query returns 0 rows, the
+    /// briefing's `load()` fails silently, and the
+    /// chair is empty even though the row IS in the
+    /// DB (verified 2026-06-20 at updated_at
+    /// 2026-06-19 23:39:34 — the user's actual tap
+    /// after the f1aa47b rebuild DID persist, the
+    /// iOS app just couldn't display it on reopen).
+    ///
+    /// The fix: before any RLS-gated query (e.g.,
+    /// the briefing's `load()`,
+    /// `refreshCurrentMember()`), check
+    /// `session.isExpired`. If expired, call
+    /// `authService.client.auth.refreshSession()`
+    /// to get a fresh access token from the
+    /// refresh token. After this, the iOS client's
+    /// `currentSession` is updated, `auth.uid()`
+    /// returns the correct UUID, RLS queries work.
+    ///
+    /// Called from:
+    /// - `refreshCurrentMember()` (every time the
+    ///   app refreshes the member state)
+    /// - `BriefingView.load()` (the briefing's
+    ///   .task on mount, covers the cold-start
+    ///   case before the first
+    ///   refreshCurrentMember call)
+    ///
+    /// Edge cases:
+    /// - If the refresh token is also expired, the
+    ///   refresh throws. The catch block logs the
+    ///   error. A v0.1 follow-up should sign the
+    ///   user out in this case (the refresh token
+    ///   is fully dead, no recovery without a
+    ///   fresh sign-in).
+    /// - The session check is cheap (a Bool
+    ///   comparison on the in-memory `Session`
+    ///   struct, per Types.swift:112). No network
+    ///   round-trip unless the session IS expired.
+    func ensureValidSession() async {
+        do {
+            let session = try await authService.client.auth.session
+            if session.isExpired {
+                print("[AppState] session expired — refreshing")
+                _ = try await authService.client.auth.refreshSession()
+                print("[AppState] session refreshed successfully")
+            }
+        } catch {
+            print("[AppState] session refresh failed: \(error.localizedDescription)")
         }
     }
 

@@ -1296,6 +1296,37 @@ struct BriefingView: View {
     private func load() async {
         isLoading = true
         defer { isLoading = false }
+        // 2026-06-20: refresh the session if it's
+        // expired (per the 4603 supabase-swift PR
+        // #822 caveat). The 4603 opt-in (commit
+        // d4bc5b7) emits the local session
+        // regardless of validity. On a force-close
+        // + reopen, the local session might be
+        // expired — `auth.uid()` is null — and
+        // every RLS-gated query in load() (the
+        // members query + the event_attendance
+        // query) returns 0 rows. The user sees
+        // an empty chair even though the row IS in
+        // the DB (verified 2026-06-20 at updated_at
+        // 2026-06-19 23:39:34).
+        //
+        // The fix: call `ensureValidSession()`
+        // before any RLS query. If the session
+        // is expired, the helper refreshes it
+        // (cheap if already valid — just a Bool
+        // check; one network round-trip if
+        // expired). After this, `auth.uid()`
+        // returns the correct UUID, the RLS
+        // queries work, the chair fills.
+        //
+        // Called on every load() — covers the
+        // cold-start case (force-close + reopen
+        // hits .task on mount, this is the first
+        // chance to check the session before
+        // any query fires). `refreshCurrentMember`
+        // also calls this, so the rest of the
+        // app benefits too.
+        await appState.ensureValidSession()
         do {
             // Load members for the directory
             let allMembers = try await adminService.listMembers()
