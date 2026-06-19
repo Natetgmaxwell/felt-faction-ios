@@ -317,46 +317,35 @@ struct ArchiveView: View {
     // filter state; changes apply live (no Apply
     // button needed — the user adjusts and the
     // session list updates as they adjust).
+    //
+    // 2026-06-18 v13 build fix: the prior version
+    // had all sections inline in one large
+    // NavigationStack { Form { ... } } block.
+    // The Swift compiler couldn't type-check the
+    // expression in reasonable time ("The
+    // compiler is unable to type-check this
+    // expression in reasonable time; try
+    // breaking up the expression into distinct
+    // sub-expressions"). The fix: extract each
+    // section into a separate computed property
+    // (seasonFilterSection, myAttendanceSection,
+    // searchSection, resetSection) so the
+    // compiler's type-checker has less work to
+    // do per expression. The Form body is now
+    // a flat list of computed property calls —
+    // Swift's type-checker handles each one
+    // quickly (per the build-error-handling-pattern
+    // + ios-build-specific-errors references from
+    // the signal-detector skill).
     @ViewBuilder
     private var filterSheet: some View {
         NavigationStack {
             Form {
-                Section("Season") {
-                    Picker("Season", selection: $seasonFilter) {
-                        Text("All seasons").tag(Int?.none)
-                        // v0 limitation: only the
-                        // current active season can be
-                        // filtered. A v0.1 follow-up
-                        // populates this from
-                        // appState.allSeasons (the
-                        // full season list, not just
-                        // the active one).
-                        if let activeSeason = appState.activeSeason {
-                            Text("Season \(activeSeason.number)")
-                                .tag(Int?.some(activeSeason.number))
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Section("My attendance") {
-                    Toggle("Only show sessions I attended", isOn: $myAttendanceOnly)
-                }
-
-                Section("Search") {
-                    TextField("Theme or location", text: $searchText)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled(true)
-                }
-
+                seasonFilterSection
+                myAttendanceSection
+                searchSection
                 if hasActiveFilters {
-                    Section {
-                        Button("Reset filters", role: .destructive) {
-                            seasonFilter = nil
-                            myAttendanceOnly = false
-                            searchText = ""
-                        }
-                    }
+                    resetSection
                 }
             }
             .navigationTitle("Filter archive")
@@ -380,5 +369,53 @@ struct ArchiveView: View {
             .onChange(of: searchText) { _, _ in applyFilters() }
         }
         .tint(.gold)
+    }
+
+    @ViewBuilder
+    private var seasonFilterSection: some View {
+        Section("Season") {
+            Picker("Season", selection: $seasonFilter) {
+                Text("All seasons").tag(Int?.none)
+                // v0 limitation: only the
+                // current active season can be
+                // filtered. A v0.1 follow-up
+                // populates this from
+                // appState.allSeasons (the
+                // full season list, not just
+                // the active one).
+                if let activeSeason = appState.activeSeason {
+                    Text("Season \(activeSeason.number)")
+                        .tag(Int?.some(activeSeason.number))
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    @ViewBuilder
+    private var myAttendanceSection: some View {
+        Section("My attendance") {
+            Toggle("Only show sessions I attended", isOn: $myAttendanceOnly)
+        }
+    }
+
+    @ViewBuilder
+    private var searchSection: some View {
+        Section("Search") {
+            TextField("Theme or location", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+        }
+    }
+
+    @ViewBuilder
+    private var resetSection: some View {
+        Section {
+            Button("Reset filters", role: .destructive) {
+                seasonFilter = nil
+                myAttendanceOnly = false
+                searchText = ""
+            }
+        }
     }
 }
