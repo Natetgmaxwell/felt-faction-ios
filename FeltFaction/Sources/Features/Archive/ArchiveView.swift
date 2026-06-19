@@ -26,12 +26,29 @@ import SwiftUI
 struct ArchiveView: View {
     @Environment(AppState.self) private var appState
     @State private var sessions: [PastSession] = []
+    @State private var allSessions: [PastSession] = []  // unfiltered master copy
     @State private var isLoading = true
     @State private var loadError: String?
     // 2026-06-18 v11: admin can create a new session
     // from the archive page. The sheet is gated on
     // the toolbar + button which is admin-only.
     @State private var showingCreateSession = false
+    // 2026-06-18 v12: filter state. Per the user's
+    // design (TARS additional idea #4): archive
+    // filtering by season + my-attendance + search.
+    //   - seasonFilter: which season's sessions
+    //     (nil = all seasons). Default: nil.
+    //   - myAttendanceOnly: show only sessions
+    //     I attended. Default: false.
+    //   - searchText: filter by theme/location
+    //     (case-insensitive substring). Default: "".
+    //   - showingFilters: toggles the filter sheet
+    //     (so the main list isn't crowded with
+    //     controls). Default: false.
+    @State private var seasonFilter: Int? = nil
+    @State private var myAttendanceOnly: Bool = false
+    @State private var searchText: String = ""
+    @State private var showingFilters: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -59,10 +76,39 @@ struct ArchiveView: View {
                             }
                         }
                     }
+                    // 2026-06-18 v12: filter toggle button.
+                    // Always visible (not gated on
+                    // isAdmin — every member can filter
+                    // their archive). The icon changes
+                    // based on whether any filters are
+                    // active (line.3.horizontal.decrease
+                    // for inactive, line.3.horizontal.decrease.circle.fill
+                    // for active with a gold tint).
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showingFilters = true
+                        } label: {
+                            Image(systemName: hasActiveFilters
+                                  ? "line.3.horizontal.decrease.circle.fill"
+                                  : "line.3.horizontal.decrease")
+                                .foregroundStyle(hasActiveFilters ? .gold : .primary)
+                        }
+                    }
                 }
                 .sheet(isPresented: $showingCreateSession) {
                     CreateSessionView()
                         .presentationDetents([.medium, .large])
+                }
+                // 2026-06-18 v12: the filter sheet.
+                // Modal sheet with .medium detent (small
+                // panel). Contains 3 controls: season
+                // picker, my-attendance toggle, search
+                // field. The apply button closes the
+                // sheet (the filters are applied live as
+                // the user adjusts the controls).
+                .sheet(isPresented: $showingFilters) {
+                    filterSheet
+                        .presentationDetents([.medium])
                 }
         }
         .tint(.gold)
@@ -198,7 +244,141 @@ struct ArchiveView: View {
         // is the same for both cases, so accept the
         // ambiguity. (Future v10: thread the error through
         // appState.loadPastSessions.)
-        sessions = result
+        allSessions = result
+        applyFilters()
         isLoading = false
+    }
+
+    // 2026-06-18 v12: filter application. The
+    // master list (allSessions) is the unfiltered
+    // result from the Supabase query. The
+    // sessionList reads from `sessions` (the
+    // filtered array). On any filter change,
+    // applyFilters() is called via .onChange.
+    private func applyFilters() {
+        var filtered = allSessions
+
+        // Season filter: filter by season number.
+        // v0 limitation: PastSession doesn't have
+        // a seasonNumber field (the events table
+        // has season_id but the loadPastSessions
+        // query doesn't surface it). For v0, the
+        // filter is "show only events from the
+        // active season" — derived client-side
+        // from the active season's date range. A
+        // v0.1 follow-up adds seasonNumber to
+        // PastSession + populates it in the query.
+        if let seasonFilter = seasonFilter,
+           let activeSeason = appState.activeSeason,
+           seasonFilter == activeSeason.number {
+            filtered = filtered.filter { session in
+                session.date >= activeSeason.startAt &&
+                session.date <= activeSeason.endAt
+            }
+        }
+
+        // My-attendance filter: only show sessions
+        // the current member attended. Requires
+        // querying event_attendance (a v0.1 follow-up
+        // — for v0, the filter is no-op if there's
+        // no myAttendance list).
+        if myAttendanceOnly,
+           let memberId = appState.currentMember?.id {
+            filtered = filtered.filter { session in
+                appState.myAttendance.contains { record in
+                    record.eventId == session.id &&
+                    record.memberId == memberId &&
+                    (record.status == .confirmed || record.status == .checkedIn)
+                }
+            }
+        }
+
+        // Search filter: case-insensitive substring
+        // match on theme OR location.
+        if !searchText.isEmpty {
+            let q = searchText.lowercased()
+            filtered = filtered.filter { session in
+                let themeMatch = session.theme?.lowercased().contains(q) ?? false
+                let locationMatch = session.location?.lowercased().contains(q) ?? false
+                return themeMatch || locationMatch
+            }
+        }
+
+        sessions = filtered
+    }
+
+    private var hasActiveFilters: Bool {
+        seasonFilter != nil || myAttendanceOnly || !searchText.isEmpty
+    }
+
+    // 2026-06-18 v12: the filter sheet UI. Modal
+    // .medium detent with 3 controls + a "Reset"
+    // button. The controls are bound to the
+    // filter state; changes apply live (no Apply
+    // button needed — the user adjusts and the
+    // session list updates as they adjust).
+    @ViewBuilder
+    private var filterSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Season") {
+                    Picker("Season", selection: $seasonFilter) {
+                        Text("All seasons").tag(Int?.none)
+                        // v0 limitation: only the
+                        // current active season can be
+                        // filtered. A v0.1 follow-up
+                        // populates this from
+                        // appState.allSeasons (the
+                        // full season list, not just
+                        // the active one).
+                        if let activeSeason = appState.activeSeason {
+                            Text("Season \(activeSeason.number)")
+                                .tag(Int?.some(activeSeason.number))
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("My attendance") {
+                    Toggle("Only show sessions I attended", isOn: $myAttendanceOnly)
+                }
+
+                Section("Search") {
+                    TextField("Theme or location", text: $searchText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                }
+
+                if hasActiveFilters {
+                    Section {
+                        Button("Reset filters", role: .destructive) {
+                            seasonFilter = nil
+                            myAttendanceOnly = false
+                            searchText = ""
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Filter archive")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        showingFilters = false
+                    }
+                    .foregroundStyle(.gold)
+                }
+            }
+            // Apply filters live as the user
+            // adjusts controls. The .onChange
+            // triggers applyFilters() on any
+            // state change. The session list
+            // updates as the user interacts
+            // (no Apply button needed).
+            .onChange(of: seasonFilter) { _, _ in applyFilters() }
+            .onChange(of: myAttendanceOnly) { _, _ in applyFilters() }
+            .onChange(of: searchText) { _, _ in applyFilters() }
+        }
+        .tint(.gold)
     }
 }
