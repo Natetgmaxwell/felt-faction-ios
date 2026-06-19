@@ -109,9 +109,23 @@ struct BriefingView: View {
                     } header: {
                         Text("The House calls.")
                     }
-                } else if let session = session {
-                    SessionCard(session: session)
-                } else {
+                } else if session == nil {
+                    // 2026-06-19: removed the SessionCard
+                    // ("Upcoming session") component. The
+                    // session details (date, time, location,
+                    // theme) are already shown in the
+                    // context card at the top of the seat-
+                    // claim area (rsvpSection), added in the
+                    // v12 commit 17c8f83. Showing them
+                    // again in a separate "Upcoming session"
+                    // section at the bottom was redundant.
+                    // Per the user's explicit request: "you
+                    // were meant to remove the upcoming
+                    // session component as this is now
+                    // redundant." The "No upcoming briefing"
+                    // fallback only shows when there's no
+                    // session at all (no broadcast + no
+                    // session → "the House is patient" message).
                     Section {
                         Text("No upcoming briefing. The House is patient.")
                             .foregroundStyle(.secondary)
@@ -1091,33 +1105,6 @@ struct BriefingView: View {
             }
         } catch {
             // Best effort
-        }
-    }
-}
-
-private struct SessionCard: View {
-    let session: Session
-
-    var body: some View {
-        Section {
-            HStack {
-                Image(systemName: "calendar")
-                Text(session.date.formatted(date: .complete, time: .shortened))
-            }
-            if let location = session.location {
-                HStack {
-                    Image(systemName: "mappin.and.ellipse")
-                    Text(location)
-                }
-            }
-            if let theme = session.theme {
-                HStack {
-                    Image(systemName: "sparkles")
-                    Text(theme)
-                }
-            }
-        } header: {
-            Text("Upcoming session")
         }
     }
 }
