@@ -785,6 +785,23 @@ struct BriefingView: View {
         // is in this new section. The actions section
         // has no remaining buttons — both flows are
         // covered by their own prominent entry points.
+        //
+        // 2026-06-19: removed the big `\(hand)` CC
+        // number that previously lived above the CTA.
+        // The user's feedback: "the cash out doesn't
+        // doesn't need the amount of CCs displayed as
+        // the amount the member has at cashout isn't
+        // the amount they has withdrawn. the cash out
+        // amount is how much the member has after
+        // playing the casino and social games." The
+        // hero number was just `currentHand.workingHand`
+        // (the withdrawn amount) — but the actual
+        // cash-out amount depends on the chips still
+        // on the table after play, which we don't
+        // track yet. For v0 the cash-out section
+        // shows the instructions + the CTA only;
+        // the count happens in CashoutView (camera +
+        // chip-count UI) once it's wired in.
         if session.isActiveSession,
            let member = appState.currentMember,
            attendance.contains(where: { record in
@@ -792,7 +809,6 @@ struct BriefingView: View {
                record.memberId == member.id &&
                (record.status == .confirmed || record.status == .checkedIn)
            }) {
-            let hand = currentHand.workingHand
 
             Section {
                 VStack(alignment: .leading, spacing: 16) {
@@ -805,21 +821,6 @@ struct BriefingView: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
-
-                    // Hero number: the working hand
-                    // (the chips on the table that
-                    // the user will cash out)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(hand)")
-                            .font(.system(size: 64, weight: .bold, design: .rounded))
-                            .foregroundStyle(.gold)
-                            .contentTransition(.numericText())
-                            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: hand)
-                        Text("CC")
-                            .font(.title2.weight(.medium))
-                            .foregroundStyle(.gold.opacity(0.7))
-                    }
-                    .padding(.vertical, 4)
 
                     // Big "Settle the Table" CTA. Gold
                     // fill, full-width, with the v11
@@ -929,7 +930,6 @@ struct BriefingView: View {
         // "Withdraw More") and the gold accent.
         if appState.currentMember != nil {
             let hand = currentHand.workingHand
-            let withdrawn = currentHand.withdrawnTotal
             let netWorth = appState.currentMember?.netWorth ?? 0
             let hasRecentWithdrawal = currentHand.justWithdrew
 
@@ -950,6 +950,27 @@ struct BriefingView: View {
                     // sequence. When a new withdrawal
                     // is confirmed, the chips animate
                     // in one by one.
+                    //
+                    // 2026-06-19: removed the prior
+                    // "WITHDRAWN" sub-stat below
+                    // (which showed the same number as
+                    // this hero — both displayed
+                    // `currentHand.withdrawnTotal`).
+                    // The user: "the your hand tonight
+                    // and the withdrawn amount are the
+                    // same metric—just different names—
+                    // so this info is redundant. Merge
+                    // these into ONE." The hero IS the
+                    // withdrawn amount (working hand =
+                    // withdrawn − cashed out, which
+                    // equals withdrawn when nothing's
+                    // been cashed out yet — the v0 state).
+                    // Per `frontend-ui-engineering`'s
+                    // purpose-driven-layouts rule: each
+                    // metric appears ONCE. NET WORTH
+                    // stays (it's a different concept —
+                    // the in-bank balance, not the
+                    // session's working amount).
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(hand)")
                             .font(.system(size: 48, weight: .bold, design: .rounded))
@@ -983,12 +1004,12 @@ struct BriefingView: View {
                         )
                     }
 
-                    // Sub-stats: Withdrawn + Net worth
+                    // Sub-stats: Net worth (the
+                    // in-bank balance). The prior
+                    // "Withdrawn" sub-stat was removed
+                    // (same metric as the hero — see
+                    // comment above).
                     HStack(spacing: 16) {
-                        handStat(
-                            label: "Withdrawn",
-                            value: "\(withdrawn) CC"
-                        )
                         handStat(
                             label: "Net worth",
                             value: "\(netWorth) CC"
