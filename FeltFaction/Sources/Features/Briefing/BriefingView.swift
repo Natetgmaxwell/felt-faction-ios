@@ -566,55 +566,6 @@ struct BriefingView: View {
     }
 
     @ViewBuilder
-    private func actionsSection(for session: Session) -> some View {
-        // The action surface — Buy-in and Cash-out. Per the
-        // v10 design, the Briefing is the action hub; the
-        // Session tab is now the Archive (read-only history).
-        //
-        // Buy-in gate: enabled only after RSVP'd. The
-        // button-level check mirrors the BuyInView's
-        // view-level check (commit 5/6 of the v10 batch).
-        // Cash-out gate: enabled only after the session has
-        // started (status = .active), unless the user is an
-        // admin (the user explicitly said "unless the user
-        // is an admin, because they need to test").
-        let isRSVPd = attendance.contains { record in
-            record.eventId == session.id &&
-            record.memberId == appState.currentMember?.id &&
-            (record.status == .confirmed || record.status == .checkedIn)
-        }
-        let isSessionStarted = session.isActiveSession
-        let isAdmin = appState.currentMember?.isAdminMember == true
-        let canCashOut = isSessionStarted || isAdmin
-
-        Section {
-            Button {
-                showingBuyIn = true
-            } label: {
-                Label("Buy In", systemImage: "arrow.up.circle.fill")
-            }
-            .disabled(!isRSVPd)
-
-            Button {
-                showingCashout = true
-            } label: {
-                Label("Cash Out", systemImage: "arrow.down.circle.fill")
-            }
-            .disabled(!canCashOut)
-        } header: {
-            Text("Actions")
-        } footer: {
-            if !isRSVPd {
-                Text("RSVP above to unlock Buy-In. Cash-Out unlocks when the session starts. Admins can test now.")
-            } else if !canCashOut {
-                Text("Cash-Out unlocks when the session starts. Admins can test now.")
-            } else {
-                Text("Buy-In deducts from net worth, adds to working hand. Cash-Out is the end-of-night stack photo.")
-            }
-        }
-    }
-
-    @ViewBuilder
     private func cashOutHeroSection(for session: Session) -> some View {
         // 2026-06-18 v13: the cash-out hero component.
         // Per the user's design: "create a more
