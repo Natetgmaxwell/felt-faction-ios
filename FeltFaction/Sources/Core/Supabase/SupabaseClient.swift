@@ -15,7 +15,42 @@ enum AppSupabase {
         }
         return SupabaseClient(
             supabaseURL: url,
-            supabaseKey: BuildConfig.supabaseAnonKey
+            supabaseKey: BuildConfig.supabaseAnonKey,
+            // 2026-06-19: 4603 fix. The supabase-swift
+            // AuthClient (v2.x) emits a "FeltFaction - 4603"
+            // warning on every app launch by default:
+            //   "Initial session emitted after attempting
+            //    to refresh the local stored session.
+            //    This is incorrect behavior and will be
+            //    fixed in the next major release since
+            //    it's a breaking change."
+            //
+            // The opt-in is `emitLocalSessionAsInitialSession:
+            // true` — once set, the local session is
+            // always emitted (regardless of validity or
+            // expiration), and the iOS app needs to
+            // check `session.isExpired` itself.
+            //
+            // Why opt in: the prior behavior was
+            // "silently sign the user out if their
+            // stored session is expired" — FeltFaction
+            // uses session refresh in the background,
+            // and an expired-but-stored session is
+            // the common case (member opens the app
+            // days after their last visit). The new
+            // behavior matches what the user's
+            // OnboardingView already does (it
+            // separately checks `currentMember` on
+            // app launch + has a "Sign in" path for
+            // expired sessions).
+            //
+            // PR reference:
+            //   https://github.com/supabase/supabase-swift/pull/822
+            options: SupabaseClientOptions(
+                auth: .init(
+                    emitLocalSessionAsInitialSession: true
+                )
+            )
         )
     }()
 }
