@@ -35,6 +35,32 @@ final class StandingsViewModel {
     // front-runners" section reads this.
     var awardFrontRunners: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
 
+    // 2026-06-18 v12: the PROJECTED winner for each award.
+    // Computed by extrapolating from current rates over
+    // the season's remaining days. The user's design:
+    // "the projected winner for the various badges in
+    // the standing tab—this is more of a 'who's the
+    // frontrunner for the badges at this point in
+    // time' and the members should see the badges
+    // shift hands throughout the season hopefully."
+    //
+    // For v0, the projection logic is conservative:
+    // extrapolate linearly from the current rate (e.g.,
+    // for Whale: current netWorth / days_into_season
+    // → project to season end). When the current and
+    // projected leaders are the same member, no shift
+    // caption is shown (the row only displays the
+    // current leader). When they differ, the row
+    // shows the projected leader with a "was: X"
+    // caption + a spring-bounce micro-interaction
+    // (the "badge shift hands" feel).
+    //
+    // v0.1 follow-ups: use a more sophisticated
+    // projection (e.g., median rate over the last 5
+    // sessions, weighted by session-level buy-in
+    // volatility), add a confidence interval, etc.
+    var projectedWinners: [SeasonAward.AwardType: AwardFrontRunner?] = [:] / 100
+
     // 2026-06-18 v10: the season-end "permanent" awards
     // (the hall of fame). The user's design: "the whale
     // of season 1 (2026)". Loaded from the

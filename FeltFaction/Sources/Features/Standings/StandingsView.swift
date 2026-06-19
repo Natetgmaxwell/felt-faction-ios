@@ -118,33 +118,62 @@ struct StandingsView: View {
 
     @ViewBuilder
     private var frontRunnersSection: some View {
-        let hasAny = viewModel.awardFrontRunners.contains { $0.value != nil }
+        // 2026-06-18 v12: split front-runners into
+        // "Current" (actual data) and "Projected"
+        // (extrapolated from rates). The user's
+        // design: "work on the projected winner for
+        // the various badges in the standing tab—this
+        // is more of a 'who's the frontrunner for
+        // the badges at this point in time' and the
+        // members should see the badges shift hands
+        // throughout the season hopefully—this
+        // should also be playful through micro
+        // interactions."
+        //
+        // The Projected row uses the same AwardFrontRunner
+        // data shape but with a `isProjected: Bool`
+        // flag (new in v12). When the current and
+        // projected winners are DIFFERENT, the row
+        // shows the "shift" — a small caption
+        // ("Was: Alice") next to the new projected
+        // leader. The shift itself is the "playful"
+        // bit: when the user pulls to refresh and
+        // sees the projected leader change, the row
+        // animates with a spring bounce on the
+        // projected member's name (a "badge shift
+        // hands" feel).
+        let hasAny = viewModel.awardFrontRunners.contains { $0.value != nil } ||
+                     viewModel.projectedWinners.contains { $0.value != nil }
         if hasAny {
             Section {
                 AwardFrontRunnerRow(
                     label: "The Whale",
                     icon: "circle.hexagongrid.fill",
-                    runner: viewModel.awardFrontRunners[.whale] ?? nil
+                    runner: viewModel.awardFrontRunners[.whale] ?? nil,
+                    projected: viewModel.projectedWinners[.whale] ?? nil
                 )
                 AwardFrontRunnerRow(
                     label: "The Phoenix",
                     icon: "flame.fill",
-                    runner: viewModel.awardFrontRunners[.phoenix] ?? nil
+                    runner: viewModel.awardFrontRunners[.phoenix] ?? nil,
+                    projected: viewModel.projectedWinners[.phoenix] ?? nil
                 )
                 AwardFrontRunnerRow(
                     label: "The Veteran",
                     icon: "shield.fill",
-                    runner: viewModel.awardFrontRunners[.veteran] ?? nil
+                    runner: viewModel.awardFrontRunners[.veteran] ?? nil,
+                    projected: viewModel.projectedWinners[.veteran] ?? nil
                 )
                 AwardFrontRunnerRow(
                     label: "The Drowning",
                     icon: "arrow.down.right.circle.fill",
-                    runner: viewModel.awardFrontRunners[.drowning] ?? nil
+                    runner: viewModel.awardFrontRunners[.drowning] ?? nil,
+                    projected: viewModel.projectedWinners[.drowning] ?? nil
                 )
             } header: {
-                Text("Current front-runners")
+                Text("Front-runners")
             } footer: {
-                Text("The House watches. The lead shifts as net worth, loans, and attendance change. Pull to refresh.")
+                Text("Current leader shown above the line; projected leader (based on the season's remaining time) shown below. The lead shifts as net worth, loans, and attendance change.")
             }
         }
     }
@@ -253,35 +282,100 @@ private struct SessionPnLRow: View {
 /// front-runner (e.g., no paid-off loans for Phoenix),
 /// the row is hidden (the section-level `hasAny`
 /// check filters out empty awards).
+///
+/// v12 (2026-06-18): the row now also shows the
+/// PROJECTED leader (an extrapolation from current
+/// rates over the season's remaining days). When
+/// the current and projected leaders are the same
+/// member, only the current row is shown. When they
+/// differ, both rows are shown (current above,
+/// projected below) with a "shift" caption
+/// ("Was: Alice → Projected: Bob") to make the
+/// "badges shifting hands" feel tangible. The
+/// projected row has a playful micro-interaction:
+/// when the projected leader changes between
+/// refreshes, the new member's name spring-bounces
+/// into place (the user's design: "the members
+/// should see the badges shift hands throughout the
+/// season hopefully—this should also be playful
+/// through micro interactions").
 private struct AwardFrontRunnerRow: View {
     let label: String
     let icon: String
     let runner: AwardFrontRunner?
+    let projected: AwardFrontRunner?
 
     var body: some View {
-        if let runner = runner {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.title3)
-                    .foregroundStyle(.gold)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(runner.memberName)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: 8) {
+            // Current leader row
+            if let runner = runner {
+                HStack(spacing: 12) {
+                    Image(systemName: icon)
+                        .font(.title3)
+                        .foregroundStyle(.gold)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text(runner.memberName)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .contentTransition(.numericText())
+                    }
+                    Spacer()
+                    Text("\(Int(runner.value))")
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.gold)
+                    Text(runner.contextLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer()
-                Text("\(Int(runner.value))")
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.gold)
-                Text(runner.contextLabel)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                .padding(.vertical, 2)
             }
-            .padding(.vertical, 2)
+
+            // Projected leader row (only if
+            // different from the current leader).
+            // The "shift" caption makes the badge
+            // change tangible.
+            if let projected = projected,
+               projected.memberId != runner?.memberId {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Projected")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.tertiary)
+                            .textCase(.uppercase)
+                        HStack(spacing: 4) {
+                            Text(projected.memberName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.gold)
+                                .contentTransition(.numericText())
+                                .animation(
+                                    .spring(response: 0.5, dampingFraction: 0.55),
+                                    value: projected.memberName
+                                )
+                            // "Was: Alice" caption —
+                            // makes the shift explicit
+                            if let prev = runner {
+                                Text("(was: \(prev.memberName))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    Spacer()
+                    Text("\(Int(projected.value))")
+                        .font(.system(.subheadline, design: .monospaced))
+                        .foregroundStyle(.gold)
+                }
+                .padding(.vertical, 2)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
     }
 }
