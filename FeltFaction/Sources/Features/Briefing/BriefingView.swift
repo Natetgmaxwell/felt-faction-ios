@@ -1391,6 +1391,11 @@ struct BriefingView: View {
         // it returning the row but the chair logic
         // filtering it out? This print tells us.
         if let session = session {
+            struct AttendanceLite: Codable {
+                let id: UUID
+                let member_id: UUID
+                let status: String
+            }
             let records: [AttendanceLite] = try await supabase
                 .from("event_attendance")
                 .select("id, member_id, status")
