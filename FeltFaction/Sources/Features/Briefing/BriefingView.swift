@@ -1383,34 +1383,37 @@ struct BriefingView: View {
             // selects all three valid RSVP statuses
             // and maps them to the EventAttendance
             // enum.
-            if let session = session {
-                struct AttendanceLite: Codable {
-                    let id: UUID
-                    let member_id: UUID
-                    let status: String
-                }
-                let records: [AttendanceLite] = try await supabase
-                    .from("event_attendance")
-                    .select("id, member_id, status")
-                    .in("status", values: ["confirmed", "checked_in", "waitlist"])
-                    .eq("event_id", value: session.id.uuidString)
-                    .execute()
-                    .value
-                attendance = records.map { r in
-                    EventAttendance(
-                        id: r.id,
-                        memberId: r.member_id,
-                        eventId: session.id,
-                        status: r.status == "checked_in" ? .checkedIn
-                              : r.status == "waitlist" ? .waitlist
-                              : .confirmed,
-                        confirmedAt: nil,
-                        confirmedVia: nil,
-                        notes: nil,
-                        createdAt: nil,
-                        updatedAt: nil
-                    )
-                }
+        // 2026-06-20: print the actual attendance query
+        // results. The "load() ENTERED" diagnostic
+        // (90ff600) confirmed the binary is fresh
+        // and the load is firing. Now: is the
+        // attendance query returning 0 rows, or is
+        // it returning the row but the chair logic
+        // filtering it out? This print tells us.
+        if let session = session {
+            let records: [AttendanceLite] = try await supabase
+                .from("event_attendance")
+                .select("id, member_id, status")
+                .in("status", values: ["confirmed", "checked_in", "waitlist"])
+                .eq("event_id", value: session.id.uuidString)
+                .execute()
+                .value
+            print("[BriefingView] attendance query: session.id=\(session.id.uuidString), records.count=\(records.count), records=\(records)")
+            attendance = records.map { r in
+                EventAttendance(
+                    id: r.id,
+                    memberId: r.member_id,
+                    eventId: session.id,
+                    status: r.status == "checked_in" ? .checkedIn
+                          : r.status == "waitlist" ? .waitlist
+                          : .confirmed,
+                    confirmedAt: nil,
+                    confirmedVia: nil,
+                    notes: nil,
+                    createdAt: nil,
+                    updatedAt: nil
+                )
+            }
 
                 // 2026-06-18 v11: load the current hand
                 // (working hand + buy-in + cash-out)
