@@ -34,18 +34,37 @@
 -- The fix matches the existing admin
 -- pattern (claimed_by_id = auth.uid()
 -- AND is_admin = true).
+--
+-- 2026-06-20 (same day): made idempotent
+-- with a DO block + IF NOT EXISTS check
+-- against pg_policies. PostgreSQL's CREATE
+-- POLICY doesn't support IF NOT EXISTS
+-- natively, so the DO block is the canonical
+-- idempotent pattern. Re-running this
+-- migration after the policy already
+-- exists is now a no-op (no 42710 error).
 
-CREATE POLICY "Admins can delete invite codes"
-ON public.felty_invite_codes
-FOR DELETE
-TO authenticated
-USING (
-  EXISTS (
-    SELECT 1 FROM members
-    WHERE members.claimed_by_id = auth.uid()
-    AND members.is_admin = true
-  )
-);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE policyname = 'Admins can delete invite codes'
+      AND tablename = 'felty_invite_codes'
+  ) THEN
+    CREATE POLICY "Admins can delete invite codes"
+    ON public.felty_invite_codes
+    FOR DELETE
+    TO authenticated
+    USING (
+      EXISTS (
+        SELECT 1 FROM members
+        WHERE members.claimed_by_id = auth.uid()
+        AND members.is_admin = true
+      )
+    );
+  END IF;
+END
+$$;
 
 -- Also: the iOS code's cancelInvite()
 -- method silently swallows the error
