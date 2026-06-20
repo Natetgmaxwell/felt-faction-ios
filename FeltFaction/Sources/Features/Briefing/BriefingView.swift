@@ -278,6 +278,31 @@ struct BriefingView: View {
         }.count
         let waitlistCount = attendance.filter { $0.status == .waitlist }.count
         let isFull = confirmedCount >= maxAttendees
+        // 2026-06-20: 0f11923 diagnostic proved the
+        // query returns 1 row. Now: is the chair
+        // LOGIC failing? Print every value the chair
+        // decision depends on so we can see exactly
+        // which step fails.
+        //
+        // Will print:
+        //   attendance.count = N (should be 1)
+        //   confirmedCount = M (should be 1)
+        //   currentMember?.id = <UUID> (should be 7725fc1e-...)
+        //   first record.memberId = <UUID> (should be 7725fc1e-...)
+        //   first record.status = .confirmed
+        //   members[record.memberId] = <Member?> (the first lookup)
+        //   chairMembers.count = K (should be 1)
+        //
+        // The combination tells us exactly where the
+        // bug is — if attendance.count is 1 but
+        // confirmedCount is 0, the filter or the
+        // status mapping is wrong. If confirmedCount
+        // is 1 but chairMembers.count is 0, the
+        // members/currentMember lookup is failing.
+        print("[BriefingView] chair-logic state: attendance.count=\(attendance.count), confirmedCount=\(confirmedCount), waitlistCount=\(waitlistCount), currentMember?.id=\(appState.currentMember?.id.uuidString ?? "nil"), members.count=\(members.count)")
+        if let firstRecord = attendance.first {
+            print("[BriefingView] first record: memberId=\(firstRecord.memberId.uuidString), status=\(firstRecord.status), members[record.memberId]=\(members[firstRecord.memberId].map { $0.name } ?? "nil")")
+        }
         // 2026-06-19: `currentMemberStatus` is now a
         // struct-level computed property (see above).
         // The local `let` was removed — referencing it
