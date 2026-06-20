@@ -1294,6 +1294,23 @@ struct BriefingView: View {
     // than a dedicated helper for 3 enum cases.
 
     private func load() async {
+        // 2026-06-20: top-of-function diagnostic
+        // print. The xcode console has been silent
+        // for 8+ rounds of "the chair doesn't
+        // persist on reopen." This print tells us
+        // (1) whether the binary has the load path
+        // at all, and (2) whether the load is
+        // actually firing after a force-close +
+        // reopen. If this line appears in the
+        // console → binary is fresh + load is
+        // firing (and is succeeding silently,
+        // meaning the bug is in the load's
+        // query results). If this line does NOT
+        // appear → binary is stale, the build
+        // system is the actual bug, the user
+        // needs to investigate Xcode's
+        // incremental build cache.
+        print("[BriefingView] load() ENTERED at \(Date())")
         isLoading = true
         defer { isLoading = false }
         // 2026-06-20: refresh the session if it's
