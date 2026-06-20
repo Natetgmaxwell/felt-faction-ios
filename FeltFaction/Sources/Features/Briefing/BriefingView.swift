@@ -293,16 +293,6 @@ struct BriefingView: View {
         //   members[record.memberId] = <Member?> (the first lookup)
         //   chairMembers.count = K (should be 1)
         //
-        // The combination tells us exactly where the
-        // bug is — if attendance.count is 1 but
-        // confirmedCount is 0, the filter or the
-        // status mapping is wrong. If confirmedCount
-        // is 1 but chairMembers.count is 0, the
-        // members/currentMember lookup is failing.
-        print("[BriefingView] chair-logic state: attendance.count=\(attendance.count), confirmedCount=\(confirmedCount), waitlistCount=\(waitlistCount), currentMember?.id=\(appState.currentMember?.id.uuidString ?? "nil"), members.count=\(members.count)")
-        if let firstRecord = attendance.first {
-            print("[BriefingView] first record: memberId=\(firstRecord.memberId.uuidString), status=\(firstRecord.status), members[record.memberId]=\(members[firstRecord.memberId].map { $0.name } ?? "nil")")
-        }
         // 2026-06-19: `currentMemberStatus` is now a
         // struct-level computed property (see above).
         // The local `let` was removed — referencing it
@@ -699,8 +689,28 @@ struct BriefingView: View {
                                 VStack(spacing: 4) {
                                     Image(systemName: "chair.fill")
                                         .font(.system(size: 30, weight: .medium))
-                                        .foregroundStyle(index < confirmedCount ? Color.gold : Color.gray.opacity(0.35))
-                                        .scaleEffect(index < confirmedCount ? 1.0 : 0.95)
+                                        // 2026-06-20: chair color uses
+                                        // `chairMembers.count` (the
+                                        // filtered+sorted+matched list)
+                                        // instead of `confirmedCount`
+                                        // (the raw filter of attendance
+                                        // for confirmed/checkedIn status).
+                                        // Rationale: the chairMembers
+                                        // is the FINAL state used for
+                                        // rendering names; if a member
+                                        // matches, the chair is gold.
+                                        // This handles the edge case
+                                        // where attendance has a row
+                                        // but the filter doesn't match
+                                        // (e.g., status mapping bug
+                                        // we just diagnosed). The chair
+                                        // row's data integrity is
+                                        // coupled with the chairMembers
+                                        // — using chairMembers.count
+                                        // for the color too means they
+                                        // stay in lockstep.
+                                        .foregroundStyle(index < chairMembers.count ? Color.gold : Color.gray.opacity(0.35))
+                                        .scaleEffect(index < chairMembers.count ? 1.0 : 0.95)
                                         .frame(maxWidth: .infinity)
                                         .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
                                     if index < chairMembers.count {
