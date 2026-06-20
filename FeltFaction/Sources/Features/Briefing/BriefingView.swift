@@ -1327,6 +1327,34 @@ struct BriefingView: View {
         // also calls this, so the rest of the
         // app benefits too.
         await appState.ensureValidSession()
+        // 2026-06-20 (6th round on this bug): also
+        // load the current member from Supabase.
+        // The bug: on a force-close + reopen, the
+        // auth state machine emits the local
+        // session (per 4603 opt-in) but doesn't
+        // rehydrate `currentMember`. The chair
+        // fallback at line 391-393 (uses
+        // `appState.currentMember` if
+        // `members[record.memberId]` is nil) returns
+        // nil because `currentMember` is nil. The
+        // "Claim Your Seat" button shows by default
+        // (`currentMemberStatus == nil`), the user
+        // sees the option to claim again even though
+        // they already claimed.
+        //
+        // The fix: call `loadCurrentMember()` (added
+        // in this commit) to rehydrate `currentMember`
+        // from Supabase. After
+        // `ensureValidSession()` (above), the session
+        // is valid, `auth.uid()` returns the correct
+        // UUID, and the `authService.currentMember()`
+        // query (which calls `fetchMember(id: session.user.id)`)
+        // succeeds. `currentMember` is set, the chair
+        // fallback works, `currentMemberStatus` is
+        // computed correctly, the button shows the
+        // right state ("Release Your Seat" or similar
+        // instead of "Claim Your Seat").
+        await appState.loadCurrentMember()
         do {
             // Load members for the directory
             let allMembers = try await adminService.listMembers()

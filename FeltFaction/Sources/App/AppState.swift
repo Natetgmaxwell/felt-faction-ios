@@ -1460,6 +1460,51 @@ final class AppState {
         }
     }
 
+    /// 2026-06-20 (6th round on the "claim seat doesn't
+    /// persist" bug): load the current member from
+    /// Supabase if not already set. The bug: on a
+    /// force-close + reopen, the local session is
+    /// emitted (per the 4603 opt-in) and the auth state
+    /// transitions to `.signedIn`, BUT `currentMember`
+    /// is `nil`. The fresh sign-in path
+    /// (`completeSignInWithApple`) sets
+    /// `currentMember`, but no code path rehydrates it
+    /// on cold-start. The chair's fallback at line
+    /// 391-393 (`record.memberId == appState.currentMember?.id
+    /// ? appState.currentMember : nil`) returns `nil`
+    /// because `currentMember` is `nil`. `currentMemberStatus`
+    /// (the struct-level computed property) is also
+    /// `nil`. The "Claim Your Seat" button is shown by
+    /// default → the user sees the option to claim
+    /// again, even though they already claimed.
+    ///
+    /// The fix: after `ensureValidSession()` (which
+    /// refreshes the session if expired), re-fetch
+    /// `currentMember` from Supabase if it's nil. The
+    /// existing `authService.currentMember()` (verified
+    /// at AuthService.swift: line ~280) does exactly
+    /// this — calls `fetchMember(id: session.user.id)`
+    /// which uses `auth.uid()` to query the members
+    /// table. After `ensureValidSession()`, the
+    /// session is valid and `auth.uid()` returns the
+    /// correct UUID, so the query succeeds and
+    /// `currentMember` is set.
+    ///
+    /// Called from `BriefingView.load()` (the briefing's
+    /// `.task` on mount — covers the cold-start case
+    /// before the briefing renders). Also called from
+    /// `refreshCurrentMember()` for symmetry.
+    func loadCurrentMember() async {
+        await ensureValidSession()
+        do {
+            if let member = try await authService.currentMember() {
+                self.currentMember = member
+            }
+        } catch {
+            print("[AppState.loadCurrentMember] failed: \(error.localizedDescription)")
+        }
+    }
+
     /// 2026-06-20: refresh the local session if it's
     /// expired. The 4603 supabase-swift PR #822
     /// caveat (verified at AuthClient.swift:1431):
@@ -1491,10 +1536,13 @@ final class AppState {
     /// Called from:
     /// - `refreshCurrentMember()` (every time the
     ///   app refreshes the member state)
+    /// - `loadCurrentMember()` (the cold-start path,
+    ///   since the auth state machine doesn't
+    ///   rehydrate `currentMember` automatically)
     /// - `BriefingView.load()` (the briefing's
-    ///   .task on mount, covers the cold-start
-    ///   case before the first
-    ///   refreshCurrentMember call)
+    ///   .task on mount, covers the cold-start case
+    ///   before the first refreshCurrentMember
+    ///   call)
     ///
     /// Edge cases:
     /// - If the refresh token is also expired, the
