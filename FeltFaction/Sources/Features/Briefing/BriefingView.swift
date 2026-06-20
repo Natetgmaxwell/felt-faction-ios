@@ -154,7 +154,20 @@ struct BriefingView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .task { await load() }
+            // 2026-06-20: the .task fired with
+            // session=nil, so the load() exited
+            // before reaching the attendance query
+            // (no print from the 0f11923 diagnostic).
+            // The body later renders the event header
+            // because the parent's active session
+            // fetched and the briefing re-rendered,
+            // but the .task doesn't re-run with the
+            // new session. The fix: bind the .task to
+            // session?.id so it re-runs when the
+            // session becomes non-nil. This handles
+            // the "briefing mounted with session=nil,
+            // session set later" race.
+            .task(id: session?.id) { await load() }
             .sheet(isPresented: $showingBuyIn) {
                 if let member = appState.currentMember, let activeSession = session {
                     NavigationStack {
