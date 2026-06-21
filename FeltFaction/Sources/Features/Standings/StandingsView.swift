@@ -171,24 +171,18 @@ struct StandingsView: View {
         if hasAny {
             Section {
                 // 2026-06-21 v13: option D (split the badge) —
-                // iterate each tied runner and render a row per
-                // member. The icon + label stay once above the
-                // runners; the runners themselves are listed
-                // below (one HStack per tied member with name +
-                // value). When 2+ members tie, the row adds a
-                // "tied" caption under the label.
-                ForEach(awardRow(label: "The Whale", icon: "circle.hexagongrid.fill", runners: viewModel.awardFrontRunners[.whale] ?? [], projected: viewModel.projectedWinners[.whale] ?? nil)) { row in
-                    row
-                }
-                ForEach(awardRow(label: "The Phoenix", icon: "flame.fill", runners: viewModel.awardFrontRunners[.phoenix] ?? [], projected: viewModel.projectedWinners[.phoenix] ?? nil)) { row in
-                    row
-                }
-                ForEach(awardRow(label: "The Veteran", icon: "shield.fill", runners: viewModel.awardFrontRunners[.veteran] ?? [], projected: viewModel.projectedWinners[.veteran] ?? nil)) { row in
-                    row
-                }
-                ForEach(awardRow(label: "The Drowning", icon: "arrow.down.right.circle.fill", runners: viewModel.awardFrontRunners[.drowning] ?? [], projected: viewModel.projectedWinners[.drowning] ?? nil)) { row in
-                    row
-                }
+                // render each award as a single view (the
+                // awardRow function returns some View via
+                // @ViewBuilder, not [AnyView]). ForEach on
+                // [AnyView] doesn't compile (AnyView isn't
+                // Identifiable — build error 180:17). The
+                // ForEach on `runners` happens INSIDE
+                // awardRow (where runners is Identifiable
+                // via AwardFrontRunner).
+                awardRow(label: "The Whale", icon: "circle.hexagongrid.fill", runners: viewModel.awardFrontRunners[.whale] ?? [], projected: viewModel.projectedWinners[.whale] ?? nil)
+                awardRow(label: "The Phoenix", icon: "flame.fill", runners: viewModel.awardFrontRunners[.phoenix] ?? [], projected: viewModel.projectedWinners[.phoenix] ?? nil)
+                awardRow(label: "The Veteran", icon: "shield.fill", runners: viewModel.awardFrontRunners[.veteran] ?? [], projected: viewModel.projectedWinners[.veteran] ?? nil)
+                awardRow(label: "The Drowning", icon: "arrow.down.right.circle.fill", runners: viewModel.awardFrontRunners[.drowning] ?? [], projected: viewModel.projectedWinners[.drowning] ?? nil)
             } header: {
                 Text("Front-runners")
             } footer: {
@@ -197,17 +191,21 @@ struct StandingsView: View {
         }
     }
 
-    /// 2026-06-21 v13: option D (split the badge) —
-    /// render a single award's header + N runner rows.
-    /// Returns an array of one View per tied member so the
-    /// caller can ForEach over them (cleaner than a single
-    /// view with internal ForEach — the parent Section stays
-    /// declarative).
-    private func awardRow(label: String, icon: String, runners: [AwardFrontRunner], projected: AwardFrontRunner?) -> [AnyView] {
+    /// 2026-06-21 v13: option D (split the badge) — render
+    /// a single award's header + N runner rows as ONE
+    /// view (VStack), not as [AnyView]. The previous
+    /// [AnyView] return type required ForEach on
+    /// AnyView at the caller, but AnyView doesn't conform
+    /// to Identifiable (build error 180:17 in
+    /// StandingsView). The @ViewBuilder + single-view
+    /// return lets the caller drop ForEach entirely; the
+    /// ForEach on `runners` (which IS Identifiable via
+    /// AwardFrontRunner) happens INSIDE this view builder.
+    @ViewBuilder
+    private func awardRow(label: String, icon: String, runners: [AwardFrontRunner], projected: AwardFrontRunner?) -> some View {
         let isTied = runners.count > 1
-        var rows: [AnyView] = []
-        // Header (icon + label + "tied" caption if multiple)
-        rows.append(AnyView(
+        VStack(alignment: .leading, spacing: 8) {
+            // Header (icon + label + "tied" caption if multiple)
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.title3)
@@ -225,10 +223,8 @@ struct StandingsView: View {
                 }
                 Spacer()
             }
-        ))
-        // One runner row per tied member
-        for runner in runners {
-            rows.append(AnyView(
+            // One runner row per tied member
+            ForEach(runners) { runner in
                 HStack(spacing: 12) {
                     Color.clear.frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
@@ -250,12 +246,10 @@ struct StandingsView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .padding(.vertical, 2)
-            ))
-        }
-        // Projected sub-row (only if it doesn't match any current runner)
-        if let projected = projected,
-           !runners.contains(where: { $0.memberId == projected.memberId }) {
-            rows.append(AnyView(
+            }
+            // Projected sub-row (only if it doesn't match any current runner)
+            if let projected = projected,
+               !runners.contains(where: { $0.memberId == projected.memberId }) {
                 HStack(spacing: 12) {
                     Image(systemName: "arrow.right.circle.fill")
                         .font(.caption)
@@ -289,9 +283,8 @@ struct StandingsView: View {
                 }
                 .padding(.vertical, 2)
                 .transition(.opacity.combined(with: .move(edge: .top)))
-            ))
+            }
         }
-        return rows
     }
 
     // MARK: - Hall of fame (v10)
