@@ -170,36 +170,128 @@ struct StandingsView: View {
                      viewModel.projectedWinners.contains { $0.value != nil }
         if hasAny {
             Section {
-                AwardFrontRunnerRow(
-                    label: "The Whale",
-                    icon: "circle.hexagongrid.fill",
-                    runner: viewModel.awardFrontRunners[.whale] ?? nil,
-                    projected: viewModel.projectedWinners[.whale] ?? nil
-                )
-                AwardFrontRunnerRow(
-                    label: "The Phoenix",
-                    icon: "flame.fill",
-                    runner: viewModel.awardFrontRunners[.phoenix] ?? nil,
-                    projected: viewModel.projectedWinners[.phoenix] ?? nil
-                )
-                AwardFrontRunnerRow(
-                    label: "The Veteran",
-                    icon: "shield.fill",
-                    runner: viewModel.awardFrontRunners[.veteran] ?? nil,
-                    projected: viewModel.projectedWinners[.veteran] ?? nil
-                )
-                AwardFrontRunnerRow(
-                    label: "The Drowning",
-                    icon: "arrow.down.right.circle.fill",
-                    runner: viewModel.awardFrontRunners[.drowning] ?? nil,
-                    projected: viewModel.projectedWinners[.drowning] ?? nil
-                )
+                // 2026-06-21 v13: option D (split the badge) —
+                // iterate each tied runner and render a row per
+                // member. The icon + label stay once above the
+                // runners; the runners themselves are listed
+                // below (one HStack per tied member with name +
+                // value). When 2+ members tie, the row adds a
+                // "tied" caption under the label.
+                ForEach(awardRow(label: "The Whale", icon: "circle.hexagongrid.fill", runners: viewModel.awardFrontRunners[.whale] ?? [], projected: viewModel.projectedWinners[.whale] ?? nil)) { row in
+                    row
+                }
+                ForEach(awardRow(label: "The Phoenix", icon: "flame.fill", runners: viewModel.awardFrontRunners[.phoenix] ?? [], projected: viewModel.projectedWinners[.phoenix] ?? nil)) { row in
+                    row
+                }
+                ForEach(awardRow(label: "The Veteran", icon: "shield.fill", runners: viewModel.awardFrontRunners[.veteran] ?? [], projected: viewModel.projectedWinners[.veteran] ?? nil)) { row in
+                    row
+                }
+                ForEach(awardRow(label: "The Drowning", icon: "arrow.down.right.circle.fill", runners: viewModel.awardFrontRunners[.drowning] ?? [], projected: viewModel.projectedWinners[.drowning] ?? nil)) { row in
+                    row
+                }
             } header: {
                 Text("Front-runners")
             } footer: {
                 Text("Current leader shown above the line; projected leader (based on the season's remaining time) shown below. The lead shifts as net worth, loans, and attendance change.")
             }
         }
+    }
+
+    /// 2026-06-21 v13: option D (split the badge) —
+    /// render a single award's header + N runner rows.
+    /// Returns an array of one View per tied member so the
+    /// caller can ForEach over them (cleaner than a single
+    /// view with internal ForEach — the parent Section stays
+    /// declarative).
+    private func awardRow(label: String, icon: String, runners: [AwardFrontRunner], projected: AwardFrontRunner?) -> [AnyView] {
+        let isTied = runners.count > 1
+        var rows: [AnyView] = []
+        // Header (icon + label + "tied" caption if multiple)
+        rows.append(AnyView(
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(.gold)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    if isTied {
+                        Text("tied")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                Spacer()
+            }
+        ))
+        // One runner row per tied member
+        for runner in runners {
+            rows.append(AnyView(
+                HStack(spacing: 12) {
+                    Color.clear.frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(runner.memberName)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        if isTied {
+                            Text("co-leader")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer()
+                    Text("\(Int(runner.value))")
+                        .font(.system(.body, design: .monospaced))
+                        .foregroundStyle(.gold)
+                    Text(runner.contextLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 2)
+            ))
+        }
+        // Projected sub-row (only if it doesn't match any current runner)
+        if let projected = projected,
+           !runners.contains(where: { $0.memberId == projected.memberId }) {
+            rows.append(AnyView(
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Projected")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.tertiary)
+                            .textCase(.uppercase)
+                        HStack(spacing: 4) {
+                            Text(projected.memberName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.gold)
+                                .contentTransition(.numericText())
+                                .animation(
+                                    .spring(response: 0.5, dampingFraction: 0.55),
+                                    value: projected.memberName
+                                )
+                            if let first = runners.first {
+                                Text("(was: \(first.memberName))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    Spacer()
+                    Text("\(Int(projected.value))")
+                        .font(.system(.subheadline, design: .monospaced))
+                        .foregroundStyle(.gold)
+                }
+                .padding(.vertical, 2)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            ))
+        }
+        return rows
     }
 
     // MARK: - Hall of fame (v10)

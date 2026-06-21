@@ -30,10 +30,14 @@ final class StandingsViewModel {
     // 2026-06-18 v10: the current front-runner for each
     // of the four awards (Whale, Phoenix, Veteran,
     // Drowning). The dictionary is keyed by award type;
-    // the value is optional (an award with no eligible
-    // member has nil). The StandingView's "Current
-    // front-runners" section reads this.
-    var awardFrontRunners: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
+    // the value is an ARRAY of front-runners (option D
+    // — split the badge on ties). The StandingView's
+    // "Current front-runners" section reads this and
+    // renders one row per tied member ("co-leader"
+    // caption if 2+). Per the user's design refinement
+    // (2026-06-21): "what happens if there is a tie?"
+    // → "split the badge, both shown as co-leaders."
+    var awardFrontRunners: [SeasonAward.AwardType: [AwardFrontRunner]] = [:]
 
     // 2026-06-18 v12: the PROJECTED winner for each award.
     // Computed by extrapolating from current rates over
@@ -146,7 +150,12 @@ final class StandingsViewModel {
             if let seasonId = self.activeSeason?.id,
                let appState = self.appState {
                 self.awardFrontRunners = await appState.loadAwardFrontRunners(seasonId: seasonId)
-                print("[diag] StandingsViewModel.load() — awardFrontRunners populated, count=\(self.awardFrontRunners.count), non-nil count=\(self.awardFrontRunners.values.filter { $0 != nil }.count)")
+                // 2026-06-21 v13: option D — the value is now
+                // an array. "Awards with runners" counts how
+                // many awards have at least one runner.
+                let awardsWithRunners = self.awardFrontRunners.values.filter { !$0.isEmpty }.count
+                let totalRunners = self.awardFrontRunners.values.reduce(0) { $0 + $1.count }
+                print("[diag] StandingsViewModel.load() — awardFrontRunners populated, awardsWithRunners=\(awardsWithRunners), totalRunners=\(totalRunners)")
             } else {
                 print("[diag] StandingsViewModel.load() — SKIPPED award load (activeSeason=\(self.activeSeason?.id.uuidString ?? "nil"), appState=\(self.appState != nil ? "set" : "nil"))")
             }

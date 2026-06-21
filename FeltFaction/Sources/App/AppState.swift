@@ -662,27 +662,35 @@ final class AppState {
     /// `load()` call (not subscribed in real time).
     /// A future v10 follow-up could add a Supabase
     /// Realtime subscription for live updates.
-    func loadAwardFrontRunners(seasonId: UUID) async -> [SeasonAward.AwardType: AwardFrontRunner?] {
-        // 2026-06-21 v13: diagnostic print to confirm
-        // the function actually runs (the prior 3 fixes
-        // assumed load() runs, but we have no proof).
-        // After 3 fix attempts that didn't change the UI,
-        // the right move is to measure, not guess again.
+    func loadAwardFrontRunners(seasonId: UUID) async -> [SeasonAward.AwardType: [AwardFrontRunner]] {
+        // 2026-06-21 v13: option D (split the badge) —
+        // when there's a tie, return ALL tied members
+        // instead of just the first. The StandingsView
+        // renders one row per tied member ("co-leader"
+        // caption if 2+). The user's prior first-match-wins
+        // behavior hid the second tied leader entirely.
+        //
+        // The diagnostic also flipped — the
+        // "non-nil count" metric doesn't apply when the
+        // value is an array. We use
+        // "awards-with-runners" instead (count of awards
+        // whose runner array is non-empty).
         print("[diag] loadAwardFrontRunners ENTERED seasonId=\(seasonId.uuidString)")
-        var result: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
+        var result: [SeasonAward.AwardType: [AwardFrontRunner]] = [:]
 
-        // Whale: highest net worth. The leaderboard
-        // is already sorted by net worth, so the top
-        // is the front-runner.
+        // Whale: highest net worth. Find ALL members tied
+        // for the max (option D — split the badge).
         do {
             let adminService = AdminService(client: authService.client)
             let allMembers = try await adminService.listMembers()
-            if let top = allMembers.max(by: { ($0.netWorth ?? 0) < ($1.netWorth ?? 0) }) {
-                result[.whale] = AwardFrontRunner(
+            let maxCC = (allMembers.map { $0.netWorth ?? 0 }.max() ?? 0)
+            let topMembers = allMembers.filter { ($0.netWorth ?? 0) == maxCC }
+            result[.whale] = topMembers.map { member in
+                AwardFrontRunner(
                     awardType: .whale,
-                    memberId: top.id,
-                    memberName: top.name,
-                    value: Double(top.netWorth ?? 0),
+                    memberId: member.id,
+                    memberName: member.name,
+                    value: Double(member.netWorth ?? 0),
                     contextLabel: "Net worth"
                 )
             }
@@ -690,8 +698,8 @@ final class AppState {
             print("[loadAwardFrontRunners] whale: \(error.localizedDescription)")
         }
 
-        // Veteran: most sessions attended. Count the
-        // event_attendance rows per member, take the max.
+        // Veteran: most sessions attended. Find ALL members
+        // tied for the max attendance count.
         do {
             struct AttendanceRow: Codable {
                 let member_id: UUID
@@ -706,29 +714,28 @@ final class AppState {
             for row in rows {
                 counts[row.member_id, default: 0] += 1
             }
-            if let (topId, count) = counts.max(by: { $0.value < $1.value }) {
-                // Look up the member's name
-                let adminService = AdminService(client: authService.client)
-                let members = try await adminService.listMembers()
-                if let member = members.first(where: { $0.id == topId }) {
-                    result[.veteran] = AwardFrontRunner(
-                        awardType: .veteran,
-                        memberId: topId,
-                        memberName: member.name,
-                        value: Double(count),
-                        contextLabel: "Sessions attended"
-                    )
-                }
+            let maxCount = counts.values.max() ?? 0
+            let topIds = counts.filter { $0.value == maxCount }.map { $0.key }
+
+            let adminService = AdminService(client: authService.client)
+            let members = try await adminService.listMembers()
+            let topMembers = members.filter { topIds.contains($0.id) }
+            result[.veteran] = topMembers.map { member in
+                AwardFrontRunner(
+                    awardType: .veteran,
+                    memberId: member.id,
+                    memberName: member.name,
+                    value: Double(counts[member.id] ?? 0),
+                    contextLabel: "Sessions attended"
+                )
             }
         } catch {
             print("[loadAwardFrontRunners] veteran: \(error.localizedDescription)")
         }
 
         // Phoenix: paid off a loan with interest. The
-        // redemption arc. Query loans for the season
-        // where is_paid_off = true AND accrued_interest > 0.
-        // Take the member with the highest accrued_interest
-        // (i.e., the most impressive redemption).
+        // redemption arc. Find ALL members tied for the
+        // highest total interest paid.
         do {
             struct PaidOffLoan: Codable {
                 let member_id: UUID
@@ -743,32 +750,31 @@ final class AppState {
                 .gt("accrued_interest", value: 0)
                 .execute()
                 .value
-            // Group by member, take the highest total
-            // interest paid
             var totals: [UUID: Int] = [:]
             for row in rows {
                 totals[row.member_id, default: 0] += row.accrued_interest
             }
-            if let (topId, totalInterest) = totals.max(by: { $0.value < $1.value }) {
-                let adminService = AdminService(client: authService.client)
-                let members = try await adminService.listMembers()
-                if let member = members.first(where: { $0.id == topId }) {
-                    result[.phoenix] = AwardFrontRunner(
-                        awardType: .phoenix,
-                        memberId: topId,
-                        memberName: member.name,
-                        value: Double(totalInterest),
-                        contextLabel: "CC of interest paid off"
-                    )
-                }
+            let maxInterest = totals.values.max() ?? 0
+            let topIds = totals.filter { $0.value == maxInterest }.map { $0.key }
+
+            let adminService = AdminService(client: authService.client)
+            let members = try await adminService.listMembers()
+            let topMembers = members.filter { topIds.contains($0.id) }
+            result[.phoenix] = topMembers.map { member in
+                AwardFrontRunner(
+                    awardType: .phoenix,
+                    memberId: member.id,
+                    memberName: member.name,
+                    value: Double(totals[member.id] ?? 0),
+                    contextLabel: "CC of interest paid off"
+                )
             }
         } catch {
             print("[loadAwardFrontRunners] phoenix: \(error.localizedDescription)")
         }
 
-        // Drowning: most outstanding loan balance.
-        // The "opposite" of Phoenix — the member with
-        // the most debt at season end.
+        // Drowning: most outstanding loan balance. Find ALL
+        // members tied for the highest debt.
         do {
             struct ActiveLoan: Codable {
                 let member_id: UUID
@@ -783,27 +789,26 @@ final class AppState {
                 .eq("is_paid_off", value: "false")
                 .execute()
                 .value
-            // Group by member, sum the outstanding
-            // (fall back to computed if the generated
-            // column is missing)
             var totals: [UUID: Int] = [:]
             for row in rows {
                 let outstanding = row.outstanding_balance
                     ?? (row.principal + row.accrued_interest)
                 totals[row.member_id, default: 0] += outstanding
             }
-            if let (topId, debt) = totals.max(by: { $0.value < $1.value }) {
-                let adminService = AdminService(client: authService.client)
-                let members = try await adminService.listMembers()
-                if let member = members.first(where: { $0.id == topId }) {
-                    result[.drowning] = AwardFrontRunner(
-                        awardType: .drowning,
-                        memberId: topId,
-                        memberName: member.name,
-                        value: Double(debt),
-                        contextLabel: "CC of outstanding debt"
-                    )
-                }
+            let maxDebt = totals.values.max() ?? 0
+            let topIds = totals.filter { $0.value == maxDebt }.map { $0.key }
+
+            let adminService = AdminService(client: authService.client)
+            let members = try await adminService.listMembers()
+            let topMembers = members.filter { topIds.contains($0.id) }
+            result[.drowning] = topMembers.map { member in
+                AwardFrontRunner(
+                    awardType: .drowning,
+                    memberId: member.id,
+                    memberName: member.name,
+                    value: Double(totals[member.id] ?? 0),
+                    contextLabel: "CC of outstanding debt"
+                )
             }
         } catch {
             print("[loadAwardFrontRunners] drowning: \(error.localizedDescription)")
