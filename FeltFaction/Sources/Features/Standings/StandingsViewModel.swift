@@ -287,7 +287,27 @@ final class StandingsViewModel {
         members: [Member],
         dailyRateMultiplier: Double
     ) -> AwardFrontRunner? {
-        guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
+        // 2026-06-20 v13: relax the dailyRateMultiplier > 0
+        // early-return guard. Previously, when the season
+        // was brand new (or the multiplier calc returned 0),
+        // all four project* functions returned nil — the
+        // awardFrontRunners dictionary stayed empty — the
+        // StandingsView's `hasAny` check returned false —
+        // the badges section was hidden.
+        //
+        // With the relaxed guard, when dailyRateMultiplier
+        // is 0 the projection formula reduces to
+        // `current + current * 0 = current`, which is the
+        // current value. The function returns the current
+        // top/bottom member (no projection, but the current
+        // leader is shown). The UI shows the current state
+        // correctly; the projection is just current.
+        //
+        // The `dailyRateMultiplier > 0` check was protecting
+        // against divide-by-zero in a more complex formula,
+        // but this linear formula handles 0 correctly. The
+        // original guard was over-conservative.
+        guard !members.isEmpty else { return nil }
         // For each member, the projected value is:
         //   current + (dailyRate × remainingDays)
         // where dailyRate ≈ current / max(daysInto, 1)
@@ -320,7 +340,27 @@ final class StandingsViewModel {
         members: [Member],
         dailyRateMultiplier: Double
     ) -> AwardFrontRunner? {
-        guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
+        // 2026-06-20 v13: relax the dailyRateMultiplier > 0
+        // early-return guard. Previously, when the season
+        // was brand new (or the multiplier calc returned 0),
+        // all four project* functions returned nil — the
+        // awardFrontRunners dictionary stayed empty — the
+        // StandingsView's `hasAny` check returned false —
+        // the badges section was hidden.
+        //
+        // With the relaxed guard, when dailyRateMultiplier
+        // is 0 the projection formula reduces to
+        // `current + current * 0 = current`, which is the
+        // current value. The function returns the current
+        // top/bottom member (no projection, but the current
+        // leader is shown). The UI shows the current state
+        // correctly; the projection is just current.
+        //
+        // The `dailyRateMultiplier > 0` check was protecting
+        // against divide-by-zero in a more complex formula,
+        // but this linear formula handles 0 correctly. The
+        // original guard was over-conservative.
+        guard !members.isEmpty else { return nil }
         let projections: [(member: Member, projected: Double)] = members.map { m in
             let current = Double(m.netWorth ?? 0)
             let projected = current + (current * dailyRateMultiplier)
@@ -347,7 +387,27 @@ final class StandingsViewModel {
         loanTotals: [UUID: Int],
         dailyRateMultiplier: Double
     ) -> AwardFrontRunner? {
-        guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
+        // 2026-06-20 v13: relax the dailyRateMultiplier > 0
+        // early-return guard. Previously, when the season
+        // was brand new (or the multiplier calc returned 0),
+        // all four project* functions returned nil — the
+        // awardFrontRunners dictionary stayed empty — the
+        // StandingsView's `hasAny` check returned false —
+        // the badges section was hidden.
+        //
+        // With the relaxed guard, when dailyRateMultiplier
+        // is 0 the projection formula reduces to
+        // `current + current * 0 = current`, which is the
+        // current value. The function returns the current
+        // top/bottom member (no projection, but the current
+        // leader is shown). The UI shows the current state
+        // correctly; the projection is just current.
+        //
+        // The `dailyRateMultiplier > 0` check was protecting
+        // against divide-by-zero in a more complex formula,
+        // but this linear formula handles 0 correctly. The
+        // original guard was over-conservative.
+        guard !members.isEmpty else { return nil }
 
         // The query is now owned by AppState
         // (loadLoanRepaymentTotals); this function just
@@ -378,7 +438,27 @@ final class StandingsViewModel {
         attendanceCounts: [UUID: Int],
         dailyRateMultiplier: Double
     ) -> AwardFrontRunner? {
-        guard !members.isEmpty, dailyRateMultiplier > 0 else { return nil }
+        // 2026-06-20 v13: relax the dailyRateMultiplier > 0
+        // early-return guard. Previously, when the season
+        // was brand new (or the multiplier calc returned 0),
+        // all four project* functions returned nil — the
+        // awardFrontRunners dictionary stayed empty — the
+        // StandingsView's `hasAny` check returned false —
+        // the badges section was hidden.
+        //
+        // With the relaxed guard, when dailyRateMultiplier
+        // is 0 the projection formula reduces to
+        // `current + current * 0 = current`, which is the
+        // current value. The function returns the current
+        // top/bottom member (no projection, but the current
+        // leader is shown). The UI shows the current state
+        // correctly; the projection is just current.
+        //
+        // The `dailyRateMultiplier > 0` check was protecting
+        // against divide-by-zero in a more complex formula,
+        // but this linear formula handles 0 correctly. The
+        // original guard was over-conservative.
+        guard !members.isEmpty else { return nil }
 
         // The query is now owned by AppState
         // (loadAttendanceCounts); this function just
