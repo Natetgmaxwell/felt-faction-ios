@@ -28,7 +28,15 @@ struct MainTabView: View {
                 ArchiveView()
                     .tabItem { Label("Archive", systemImage: "archivebox") }
 
-                StandingsView(member: member)
+                // 2026-06-21 v13: pass appState to the
+                // StandingsView. The View's init has
+                // `appState: AppState? = nil` as default;
+                // without an explicit pass, the ViewModel's
+                // `appState` is nil forever. The diagnostic
+                // 3fd2f27 confirmed: appState=nil blocked
+                // the award load (`if let seasonId, let
+                // appState` guard).
+                StandingsView(member: member, appState: appState)
                     .tabItem { Label("Standing", systemImage: "chart.line.uptrend.xyaxis") }
             }
 
