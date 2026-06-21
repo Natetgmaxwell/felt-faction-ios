@@ -281,8 +281,15 @@ final class StandingsViewModel {
     ///   - Account for the bank interest rate
     ///     (Season.bankInterestRate, currently
     ///     unused in the projection)
+    /// 2026-06-21 v13: option D — `currentFrontRunners` is now
+    /// an array per award (handles ties via the
+    /// "first leader" convention for the projected fallback).
+    /// The projected result stays single (AwardFrontRunner?)
+    /// because projection is "the one who'll win at season
+    /// end," which doesn't need tie handling — the linear
+    /// extrapolation breaks ties by picking the max member.
     private func computeProjectedWinners(
-        currentFrontRunners: [SeasonAward.AwardType: AwardFrontRunner?],
+        currentFrontRunners: [SeasonAward.AwardType: [AwardFrontRunner]],
         season: Season,
         members: [Member],
         phoenixProjected: AwardFrontRunner?,
@@ -302,21 +309,26 @@ final class StandingsViewModel {
         if let projected = projectWhale(members: members, dailyRateMultiplier: dailyRateMultiplier) {
             result[.whale] = projected
         } else {
-            result[.whale] = currentFrontRunners[.whale] ?? nil
+            // 2026-06-21 v13: option D — array, fall back to
+            // the first current leader (the "projection"
+            // when the season is brand new)
+            result[.whale] = currentFrontRunners[.whale]?.first
         }
 
         // Phoenix — passed in from the parallel task
-        result[.phoenix] = phoenixProjected ?? currentFrontRunners[.phoenix] ?? nil
+        result[.phoenix] = phoenixProjected ?? currentFrontRunners[.phoenix]?.first
 
         // Veteran — passed in from the parallel task
-        result[.veteran] = veteranProjected ?? currentFrontRunners[.veteran] ?? nil
+        result[.veteran] = veteranProjected ?? currentFrontRunners[.veteran]?.first
 
         // Drowning — lowest projected netWorth
         // (same data as Whale, but pick the MIN)
         if let projected = projectDrowning(members: members, dailyRateMultiplier: dailyRateMultiplier) {
             result[.drowning] = projected
         } else {
-            result[.drowning] = currentFrontRunners[.drowning] ?? nil
+            // 2026-06-21 v13: option D — array, fall back
+            // to the first current leader
+            result[.drowning] = currentFrontRunners[.drowning]?.first
         }
 
         return result
