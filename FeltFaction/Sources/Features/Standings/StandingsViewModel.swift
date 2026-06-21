@@ -92,8 +92,23 @@ final class StandingsViewModel {
     // MARK: - Loading
 
     /// Load all standings data. Called on view appear and on pull-to-refresh.
+    ///
+    /// 2026-06-21 v13: relaxed the `guard let member = currentMember`
+    /// early-return. The ViewModel's `currentMember` is captured at
+    /// init time as `let` (line 86, immutable). If the AppState's
+    /// currentMember wasn't set when the ViewModel was constructed
+    /// (the typical case — AppState's auth is async, the Standings
+    /// tab can be the default tab and mount before auth completes),
+    /// `currentMember` is permanently nil. The original guard made
+    /// `load()` a no-op in that case, leaving `awardFrontRunners`
+    /// empty and the badges section hidden.
+    ///
+    /// The fix: `load()` always loads what it can. activeSeason,
+    /// leaderboard, awards, awardHistory, and projectedWinners
+    /// don't need currentMember. Only rank and recent sessions
+    /// do, and those are skipped when member is nil.
     func load() async {
-        guard let member = currentMember else { return }
+        let member = self.currentMember  // may be nil; that's OK
         isLoading = true
         defer { isLoading = false }
 
@@ -107,11 +122,19 @@ final class StandingsViewModel {
             self.leaderboard = allMembers.sorted { (a, b) in
                 (a.netWorth ?? 0) > (b.netWorth ?? 0)
             }
-            self.currentMemberRank = self.leaderboard.firstIndex { $0.id == member.id }
-                .map { $0 + 1 }
+            // 2026-06-21 v13: rank only resolves if currentMember
+            // was set at init time. With the relaxed guard, this
+            // is conditional.
+            if let member = member {
+                self.currentMemberRank = self.leaderboard.firstIndex { $0.id == member.id }
+                    .map { $0 + 1 }
+            }
 
             // 3. Load the current member's attendance + P&L for recent sessions
-            self.recentSessions = try await loadRecentSessions(for: member.id)
+            // 2026-06-21 v13: also conditional on currentMember.
+            if let member = member {
+                self.recentSessions = try await loadRecentSessions(for: member.id)
+            }
 
             // 4. (v10) Load the current front-runner for each award
             if let seasonId = self.activeSeason?.id,
