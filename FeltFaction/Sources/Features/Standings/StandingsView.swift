@@ -37,7 +37,31 @@ struct StandingsView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .task { await viewModel.load() }
+            // 2026-06-21 v13: bind the .task to activeSeason.id.
+            // Same race condition the BriefingView had
+            // (fix 902fe30): the unconditional .task fires
+            // once on view appearance. The load() exits
+            // early via `guard let member = currentMember`
+            // if currentMember isn't set yet — the awards
+            // dictionary stays empty, hasAny returns false,
+            // and the Front-runners section is hidden.
+            //
+            // The fix: bind the .task to a state identifier
+            // that becomes non-nil when the load's
+            // dependencies are ready. activeSeason is loaded
+            // INSIDE load() itself, so we use the first
+            // state that load() produces as the
+            // re-fire trigger. When activeSeason transitions
+            // from nil to non-nil, the .task re-fires,
+            // currentMember is set, load() runs fully, and
+            // the awards dictionary populates.
+            //
+            // This is the canonical SwiftUI fix for
+            // "viewModel.load() needs async-resolved state
+            // that's only available after the parent's
+            // @Environment is populated" — bind the .task
+            // to the resolved state.
+            .task(id: viewModel.activeSeason?.id) { await viewModel.load() }
             .refreshable { await viewModel.load() }
         }
         .tint(.gold)
