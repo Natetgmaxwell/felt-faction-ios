@@ -663,6 +663,12 @@ final class AppState {
     /// A future v10 follow-up could add a Supabase
     /// Realtime subscription for live updates.
     func loadAwardFrontRunners(seasonId: UUID) async -> [SeasonAward.AwardType: AwardFrontRunner?] {
+        // 2026-06-21 v13: diagnostic print to confirm
+        // the function actually runs (the prior 3 fixes
+        // assumed load() runs, but we have no proof).
+        // After 3 fix attempts that didn't change the UI,
+        // the right move is to measure, not guess again.
+        print("[diag] loadAwardFrontRunners ENTERED seasonId=\(seasonId.uuidString)")
         var result: [SeasonAward.AwardType: AwardFrontRunner?] = [:]
 
         // Whale: highest net worth. The leaderboard
@@ -804,6 +810,11 @@ final class AppState {
         }
 
         return result
+        // 2026-06-21 v13: diagnostic print to confirm
+        // what the dictionary looks like at exit. If
+        // this shows 4 nils despite the prior whale/
+        // veteran queries succeeding, the bug is in
+        // the merge into self.awardFrontRunners.
     }
 
     /// Load the season-end "permanent" awards (the hall

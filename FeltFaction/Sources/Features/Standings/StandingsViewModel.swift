@@ -137,9 +137,18 @@ final class StandingsViewModel {
             }
 
             // 4. (v10) Load the current front-runner for each award
+            // 2026-06-21 v13: diagnostic print to confirm
+            // the load runs and what the dictionary looks
+            // like at exit. After 3 fix attempts that
+            // didn't change the UI, the right move is to
+            // measure, not guess again.
+            print("[diag] StandingsViewModel.load() reached award load (activeSeason=\(self.activeSeason?.id.uuidString ?? "nil"), currentMember=\(self.currentMember?.id.uuidString ?? "nil"))")
             if let seasonId = self.activeSeason?.id,
                let appState = self.appState {
                 self.awardFrontRunners = await appState.loadAwardFrontRunners(seasonId: seasonId)
+                print("[diag] StandingsViewModel.load() — awardFrontRunners populated, count=\(self.awardFrontRunners.count), non-nil count=\(self.awardFrontRunners.values.filter { $0 != nil }.count)")
+            } else {
+                print("[diag] StandingsViewModel.load() — SKIPPED award load (activeSeason=\(self.activeSeason?.id.uuidString ?? "nil"), appState=\(self.appState != nil ? "set" : "nil"))")
             }
 
             // 5. (v10) Load the season-end permanent badges
