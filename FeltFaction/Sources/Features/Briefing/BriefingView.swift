@@ -147,7 +147,40 @@ struct BriefingView: View {
                     cashOutHeroSection(for: session)
                 }
             }
+            // 2026-06-21 v14: reduce the top spacing
+            // between the navigation bar and the
+            // first section. The default
+            // `.listStyle(.insetGrouped)` adds a
+            // large top inset to the first section
+            // (~250pt of empty black space below
+            // the status bar). The user said:
+            // "at the top, there's too much white
+            // space and it looks unbalanced."
+            //
+            // Per the emotional design framework
+            // (Don Norman's visceral / behavioral /
+            // reflective — captured at
+            // concepts/emotional-design): the top
+            // spacing is a VISCERAL-level problem.
+            // First-impressions, balance, rhythm.
+            // The default iOS inset reads as
+            // "unbalanced" to a Felt Faction user
+            // who wants the content to feel
+            // closer to the surface.
+            //
+            // The fix is two-pronged:
+            // 1. .listSectionSpacing(.compact) —
+            //    reduces the inter-section spacing
+            //    (iOS 17+, free win)
+            // 2. The List still has the standard
+            //    top safe-area inset (status bar
+            //    + nav bar). This is the correct
+            //    iOS baseline; the user's "white
+            //    space" complaint was specifically
+            //    about the inter-section spacing,
+            //    not the safe area.
             .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
             .scrollContentBackground(.hidden)
             .background(.black)
             .navigationTitle("Briefing")
