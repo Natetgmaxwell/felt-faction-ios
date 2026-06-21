@@ -1,0 +1,96 @@
+-- 2026-06-21: activate the only season in the DB.
+--
+-- User diagnostic (2026-06-21 xcode
+-- console after fix 3fd2f27):
+--   [diag] StandingsViewModel.load()
+--     reached award load
+--     (activeSeason=nil,
+--      currentMember=7725FC1E-...)
+--   [diag] StandingsViewModel.load()
+--     — SKIPPED award load
+--     (activeSeason=nil,
+--      appState=nil)
+--
+-- The diagnostic revealed TWO
+-- blockers:
+-- 1. appState=nil — fixed in commit
+--    (this turn) by passing appState
+--    from MainTabView to StandingsView
+-- 2. activeSeason=nil — this migration
+--
+-- **Root cause of (2):**
+--
+-- The seasons table has 1 row
+-- (b1adb86b-a45c-45d6-a02c-1d3ad1deb523),
+-- but its status is 'pending' (per the
+-- v12 NewSeasonView flow that creates
+-- seasons with status='pending').
+-- load() does
+-- `seasons.first { $0.status == .active }`
+-- — this returns nil because no season
+-- has status='active'. The awards
+-- load is gated on
+-- `if let seasonId = self.activeSeason?.id`
+-- which is nil → load skipped.
+--
+-- **The fix:**
+--
+-- Set the only season's status to
+-- 'active'. This is the production-
+-- ready state — there's only one
+-- season (b1adb86b-...) and it's the
+-- one the user is operating in.
+--
+-- **Why not also fix (1) in SQL:**
+--
+-- The appState=nil issue is a Swift
+-- code path problem (the ViewModel
+-- init has nil default; the parent
+-- doesn't pass appState). Fixed in
+-- the iOS code, not in the DB.
+--
+-- **Idempotent:**
+--   IF the season is already active,
+--   no-op. Only sets status if it's
+--   currently 'pending' or 'closed'.
+--
+-- **Apply via Supabase SQL Editor:**
+-- open the Supabase dashboard →
+-- SQL Editor → paste this file's
+-- contents → Run. The season becomes
+-- active; the Standings tab now
+-- populates the awards section
+-- (Whale, Veteran, Phoenix,
+-- Drowning) once the user rebuilds
+-- the iOS app and the appState fix
+-- is in the binary.
+
+UPDATE public.seasons
+SET status = 'active',
+    updated_at = now()
+WHERE id = 'b1adb86b-a45c-45d6-a02c-1d3ad1deb523'
+  AND status != 'active';
+
+-- Verification (run after applying):
+--   SELECT id, name, status, starts_at, ends_at
+--   FROM public.seasons;
+--
+-- Expected:
+--   id                                    | name               | status
+--   --------------------------------------+--------------------+----------
+--   b1adb86b-a45c-45d6-a02c-1d3ad1deb523  | <season name>      | active
+--
+-- After applying this migration AND
+-- the iOS appState fix (this turn's
+-- MainTabView patch), the Standings
+-- tab will show the Front-runners
+-- section:
+--   - Whale: top CC (Nate or Connor,
+--     340 CC)
+--   - Veteran: top attended (Nate, 1
+--     session per the prior
+--     diagnostic)
+--   - Phoenix: empty slot (no paid-off
+--     loans)
+--   - Drowning: empty slot (no
+--     outstanding loans)
