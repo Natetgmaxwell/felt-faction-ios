@@ -529,6 +529,13 @@ struct BriefingView: View {
                         : nil)
             }
 
+            // 2026-06-22 v17: add top padding back. The
+            // v16 fix (.toolbar(.hidden, ...)) removed
+            // too much — the user said 'now it's too
+            // close to the top.' 24pt of breathing
+            // room above the gold accent line restores
+            // the visual balance. Smaller increment
+            // than v16's full-bar removal.
             VStack(alignment: .leading, spacing: 0) {
                 // 2026-06-19 info-card redesign (v2)
                 // per the user's "doesn't look clean,
@@ -563,6 +570,12 @@ struct BriefingView: View {
                 //      hero has breathing room — this
                 //      is the actual fix for "spacing
                 //      is off"
+                // 2026-06-22 v17: ALSO add 24pt of top
+                // padding here. The v16 fix
+                // (.toolbar(.hidden, ...)) removed too
+                // much — the user said 'now it's too
+                // close to the top.' Smaller increment
+                // than v16's full-bar removal.
                 VStack(alignment: .leading, spacing: 10) {
                     Rectangle()
                         .fill(Color.gold)
@@ -598,6 +611,15 @@ struct BriefingView: View {
                         .foregroundStyle(.secondary)
                     }
                 }
+                // 2026-06-22 v17: add 24pt top
+                // padding back. The v16 fix
+                // (.toolbar(.hidden, ...)) removed
+                // too much — the user said 'now it's
+                // too close to the top.' 24pt of
+                // breathing room restores the visual
+                // balance. Smaller increment than
+                // v16's full-bar removal.
+                .padding(.top, 24)
                 .padding(.vertical, 16)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -848,7 +870,17 @@ struct BriefingView: View {
                         }
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, 12)
+                // 2026-06-22 v17: bump chair padding
+                // from 8pt to 12pt. The user said:
+                // "the padding around the chairs
+                // isn't enough." The chairs had 8pt
+                // above and below; 12pt gives more
+                // breathing room. Smaller increment
+                // than the prior turns' attempts —
+                // per the 'first-attempt-bug-cascade-
+                // pattern': after 3+ spacing-fix
+                // attempts, smaller increments.
                 .accessibilityLabel("\(confirmedCount) of \(maxAttendees) seats taken")
             }
 
