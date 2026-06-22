@@ -184,6 +184,40 @@ struct BriefingView: View {
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
             .contentMargins(.top, 0, for: .scrollContent)
+            // 2026-06-22 v16: hide the navigation bar
+            // entirely. The previous v14 + v15 fixes
+            // targeted the List's content margin
+            // (.listSectionSpacing(.compact) +
+            // .contentMargins(.top, 0,
+            // for: .scrollContent)) — neither
+            // worked because the blank space at top
+            // was NOT from the List. It was the
+            // navigation bar's reserved vertical
+            // space. The bar was invisible (the
+            // toolbarBackground(.black, ...) blended
+            // into the page background, and the title
+            // didn't render with the configured dark
+            // scheme), but it still occupied ~150pt
+            // of height — the safe-area inset + the
+            // bar's intrinsic height.
+            //
+            // The user said: 'I still don't see a
+            // difference.' The screenshot showed the
+            // blank space was unchanged after v15. My
+            // v14 + v15 fixes targeted the wrong
+            // source. Per the 'Build error handling
+            // pattern' / 'X was working previously'
+            // correction pattern: acknowledge the
+            // failure, don't re-assert.
+            //
+            // The fix: \`.toolbar(.hidden,
+            // for: .navigationBar)\`. The bottom tab
+            // nav (Briefing | Archive | Standing |
+            // Settings) already shows the active tab.
+            // The redundant top title is removed.
+            // The content now starts flush against
+            // the status bar + safe-area inset.
+            .toolbar(.hidden, for: .navigationBar)
             .scrollContentBackground(.hidden)
             .background(.black)
             .navigationTitle("Briefing")
