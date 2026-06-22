@@ -172,15 +172,18 @@ struct BriefingView: View {
             // 1. .listSectionSpacing(.compact) —
             //    reduces the inter-section spacing
             //    (iOS 17+, free win)
-            // 2. The List still has the standard
-            //    top safe-area inset (status bar
-            //    + nav bar). This is the correct
-            //    iOS baseline; the user's "white
-            //    space" complaint was specifically
-            //    about the inter-section spacing,
-            //    not the safe area.
+            // 2. .contentMargins(.top, 0,
+            //    for: .scrollContent) — removes
+            //    the List's default top margin so
+            //    the first section sits closer to
+            //    the navigation bar. The safe-area
+            //    inset (status bar + nav bar) stays.
+            //    The user circled this exact gap
+            //    in red after the v14 commit only
+            //    applied the section-spacing fix.
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
+            .contentMargins(.top, 0, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(.black)
             .navigationTitle("Briefing")
@@ -678,6 +681,19 @@ struct BriefingView: View {
                         .contentTransition(.numericText())
                         .animation(.spring(duration: 0.4), value: confirmedCount)
                 }
+                // 2026-06-21 v15: add padding on top of
+                // the hero + chairs. The user said:
+                // "could we add more padding on top of
+                // the claimed seats? It looks a
+                // little bit too crowded." The
+                // Felt Fluctuation card sits
+                // immediately above the hero with no
+                // breathing room. Per the emotional
+                // design framework (visceral layer):
+                // visual rhythm needs rest between
+                // sections. 16pt gives the hero room
+                // to feel like its own "moment."
+                .padding(.top, 16)
                 .padding(.horizontal, 16)
 
                 // Chairs filling the available width.
