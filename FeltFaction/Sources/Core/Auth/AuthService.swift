@@ -164,7 +164,7 @@ struct AuthService {
     /// refresh token revoked), the function returns nil and the
     /// caller treats it as "no session."
     func currentMember() async throws -> Member? {
-        let session = try await client.auth.session
+        let session: Auth.Session = try await client.auth.session
         // Refresh the session if it's expired or about to expire
         // (within 60s). The SDK's auto-refresh kicks in for normal
         // API calls but not for this initial lookup after force-close.
@@ -180,16 +180,24 @@ struct AuthService {
         }
         // After refresh (or if not needed), re-read the session
         // (the SDK updates the in-memory session after refresh)
-        let freshSession = try await client.auth.session
+        let freshSession: Auth.Session = try await client.auth.session
         return try await fetchMember(id: freshSession.user.id)
     }
 
-    /// Returns true if the session expires within the next 60 seconds.
+    /// Returns true if the Auth.Session expires within the next 60 seconds.
     /// We refresh proactively to avoid races where the session
     /// expires between the check and the actual API call.
-    private func isAboutToExpire(_ session: Session, within seconds: TimeInterval = 60) -> Bool {
-        guard let expiresAt = session.expiresAt else { return false }
-        return expiresAt.timeIntervalSinceNow < seconds
+    ///
+    /// Note: Session here is the supabase-swift Auth.Session (which
+    /// has `expiresAt: TimeInterval` — Unix epoch seconds), NOT
+    /// Felt Faction's own `Session` struct (the poker-night session,
+    /// defined in Core/Models/Session.swift). The fully-qualified
+    /// `Auth.Session` disambiguates.
+    private func isAboutToExpire(_ session: Auth.Session, within seconds: TimeInterval = 60) -> Bool {
+        // supabase-swift's Auth.Session.expiresAt is TimeInterval
+        // (Unix epoch seconds). Compare against Date().timeIntervalSince1970.
+        let now = Date().timeIntervalSince1970
+        return session.expiresAt - now < seconds
     }
 
     /// Fetch a member by ID.
