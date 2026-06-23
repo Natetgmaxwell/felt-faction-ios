@@ -54,32 +54,33 @@ struct AuthService {
         let userId = session.user.id
 
         // 1. Upsert the member row with the OAuth identity
-        // 2026-06-24: name priority is
-        //   1. invite.namePlaceholder (admin typed it
-        //      when creating the invite — most
-        //      authoritative for new members)
-        //   2. oauthResult.displayName (Apple-provided
-        //      fullName on FIRST sign-in only; nil
-        //      thereafter per Apple's privacy rule)
+        // 2026-06-24 (revised): name priority is
+        //   1. oauthResult.displayName (Apple-provided
+        //      fullName — CANONICAL per the user's
+        //      mid-turn signal: 'treat the sign in
+        //      with apple name as the canonical name')
+        //      On the FIRST sign-in Apple sends the
+        //      full name; on subsequent sign-ins
+        //      displayName is nil (Apple's privacy
+        //      rule). The first sign-in writes the
+        //      Apple name to the DB; subsequent
+        //      sign-ins preserve it via priority #3.
+        //   2. invite.namePlaceholder (admin typed it
+        //      when creating the invite — fallback
+        //      for users where Apple didn't provide
+        //      a fullName on first sign-in)
         //   3. existing member's name (preserve on
-        //      re-sign-in)
+        //      re-sign-in if Apple didn't provide a
+        //      new name)
         //   4. "" (empty — UI shows fallback like
         //      "Walk-In" or "Set your name")
-        // The user's mid-turn signal:
-        //   "can we get the name of the member
-        //    from the sign in with apple. or put
-        //    the members name in when we create
-        //    their invite."
-        // They picked Path B (admin-typed name) —
-        // Path A (Apple-provided name) is unreliable
-        // because of Apple's first-sign-in-only rule.
         let existing = try await fetchMemberByOAuth(
             provider: oauthResult.provider,
             subject: oauthResult.subject
         )
         let existingName = existing?.name ?? ""
-        let displayName = invite.namePlaceholder
-            ?? oauthResult.displayName
+        let displayName = oauthResult.displayName
+            ?? invite.namePlaceholder
             ?? existingName
             ?? ""
         // 2026-06-24: omit the id in the payload.
