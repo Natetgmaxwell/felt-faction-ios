@@ -35,11 +35,22 @@ struct AdminService {
         let code = Self.generateCode()
         let now = ISO8601DateFormatter().string(from: Date())
 
+        // 2026-06-24: include the admin's typed name
+        // (namePlaceholder) in the INSERT payload.
+        // Previously the parameter was accepted by
+        // generateInvite but silently DROPPED at this
+        // point — the AdminInviteViewModel's
+        // memberName field was never persisted to
+        // the DB. Migration
+        // 20260624_0006_invite_name_placeholder.sql
+        // adds the column; this is the iOS-side
+        // counterpart.
         let payload = InviteInsert(
             code: code,
             createdBy: createdBy.uuidString,
             createdAt: now,
-            expiresAt: expiresAt.map { ISO8601DateFormatter().string(from: $0) }
+            expiresAt: expiresAt.map { ISO8601DateFormatter().string(from: $0) },
+            namePlaceholder: namePlaceholder
         )
 
         try await client
@@ -168,11 +179,19 @@ struct InviteInsert: Encodable {
     let createdBy: String
     let createdAt: String
     let expiresAt: String?
+    // 2026-06-24: the admin's typed name when
+    // creating the invite. Consumed as the
+    // member's name (highest priority) when
+    // the invite is used. Matches the DB column
+    // added in migration
+    // 20260624_0006_invite_name_placeholder.sql.
+    let namePlaceholder: String?
 
     enum CodingKeys: String, CodingKey {
         case code
         case createdBy = "created_by"
         case createdAt = "created_at"
         case expiresAt = "expires_at"
+        case namePlaceholder = "name_placeholder"
     }
 }

@@ -54,7 +54,34 @@ struct AuthService {
         let userId = session.user.id
 
         // 1. Upsert the member row with the OAuth identity
-        let displayName = oauthResult.displayName ?? ""
+        // 2026-06-24: name priority is
+        //   1. invite.namePlaceholder (admin typed it
+        //      when creating the invite — most
+        //      authoritative for new members)
+        //   2. oauthResult.displayName (Apple-provided
+        //      fullName on FIRST sign-in only; nil
+        //      thereafter per Apple's privacy rule)
+        //   3. existing member's name (preserve on
+        //      re-sign-in)
+        //   4. "" (empty — UI shows fallback like
+        //      "Walk-In" or "Set your name")
+        // The user's mid-turn signal:
+        //   "can we get the name of the member
+        //    from the sign in with apple. or put
+        //    the members name in when we create
+        //    their invite."
+        // They picked Path B (admin-typed name) —
+        // Path A (Apple-provided name) is unreliable
+        // because of Apple's first-sign-in-only rule.
+        let existing = try await fetchMemberByOAuth(
+            provider: oauthResult.provider,
+            subject: oauthResult.subject
+        )
+        let existingName = existing?.name ?? ""
+        let displayName = invite.namePlaceholder
+            ?? oauthResult.displayName
+            ?? existingName
+            ?? ""
         // 2026-06-24: omit the id in the payload.
         // PostgREST preserves the existing row's id
         // on upsert conflict resolution, which is
@@ -388,6 +415,13 @@ struct Invite: Codable, Identifiable, Equatable, Hashable {
     let usedAt: Date?
     let usedByTelegramId: String?
     let usedByMemberId: UUID?
+    // 2026-06-24: the admin's typed name when creating
+    // the invite. Used as the HIGHEST PRIORITY source for
+    // the member's name when the invite is consumed
+    // (Apple's privacy rule: fullName is only sent on
+    // the first sign-in). The DB column was added in
+    // migration 20260624_0006_invite_name_placeholder.sql.
+    var namePlaceholder: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -399,6 +433,7 @@ struct Invite: Codable, Identifiable, Equatable, Hashable {
         case usedAt = "used_at"
         case usedByTelegramId = "used_by_telegram_id"
         case usedByMemberId = "used_by_member_id"
+        case namePlaceholder = "name_placeholder"
     }
 }
 
@@ -491,6 +526,19 @@ extension AuthService {
 
         // 2026-06-24: fetch by OAuth identity, not by userId.
         // Same rationale as consumeInvitation().
+        // Note: this path is used when the user signs in
+        // WITHOUT an invite code (the post-sign-in
+        // InvitationGateView handles the invite later).
+        // There's no invite.namePlaceholder available
+        // here, so the name priority is:
+        //   1. oauthResult.displayName (Apple-provided)
+        //   2. existing?.name (preserve on re-sign-in)
+        //   3. "" (empty — UI shows fallback)
+        // For brand-new users where Apple didn't provide
+        // a fullName (privacy rule), the row is created
+        // with name = '' and the UI shows "Walk-In"
+        // until the admin re-invites them with the
+        // correct name.
         guard let member = try await fetchMemberByOAuth(
             provider: oauthResult.provider,
             subject: oauthResult.subject
