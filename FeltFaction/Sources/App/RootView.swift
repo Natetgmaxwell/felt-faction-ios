@@ -171,22 +171,25 @@ private struct WelcomeView: View {
             .disabled(appState.isSigningIn)
             .accessibilityHint("Sign in with your Apple ID")
 
-            // Continue with Google
-            Button {
-                Task { /* TODO: Google sign-in flow */ }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "g.circle.fill")
-                    Text("Continue with Google")
-                        .fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(.black)
-                .background(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .disabled(appState.isSigningIn)
-            .accessibilityHint("Sign in with your Google account")
+            // 2026-06-24: removed the "Continue with
+            // Google" button. Google sign-in is not
+            // a current option per the user's signal:
+            // "Also, could you please remove the sign
+            // in with google—this is not a sign in
+            // option at the moment."
+            //
+            // The Google sign-in infrastructure
+            // (signInWithGoogle() in AuthService.swift,
+            // didCompleteGoogleWith in SignInManager.swift)
+            // is left in place — future use, easy to
+            // re-add the button by restoring the lines
+            // below.
+            //
+            // The auth provider enum (OAuthProvider.google)
+            // and the provider: String field in OAuthResult
+            // (AuthService.swift) are also left intact —
+            // removing them is a separate refactor (would
+            // require updating the iOS AuthPayloadTests).
         }
     }
 
