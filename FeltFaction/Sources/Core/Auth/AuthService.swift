@@ -69,9 +69,24 @@ struct AuthService {
             broadcastReminder: true,
             broadcastRecap: true
         )
+        // 2026-06-24: pass onConflict: "oauth_provider,
+        // oauth_subject" instead of relying on the
+        // default `id`. The default caused the upsert
+        // to INSERT a new row when the user already
+        // has a members row with the same OAuth
+        // identity — the unique constraint
+        // idx_members_oauth_provider_subject (0001_init.sql
+        // line 133) then fired as
+        // "duplicate key value violates unique
+        // constraint." By matching on the OAuth
+        // identity instead of the id, the upsert
+        // UPDATES the existing row (preserves
+        // net_worth, is_admin, onboarding_complete,
+        // broadcast_* flags) and does not try to
+        // INSERT a duplicate.
         try await client
             .from("members")
-            .upsert(upsertPayload)
+            .upsert(upsertPayload, onConflict: "oauth_provider,oauth_subject")
             .execute()
 
         // 2. Mark the invite as used
@@ -368,7 +383,11 @@ extension AuthService {
             broadcastReminder: existing?.broadcastReminder ?? true,
             broadcastRecap: existing?.broadcastRecap ?? true
         )
-        try await client.from("members").upsert(upsertPayload).execute()
+        // 2026-06-24: see consumeInvitation() above for
+        // why onConflict: "oauth_provider,oauth_subject"
+        // (not the default `id`). Same constraint,
+        // same fix.
+        try await client.from("members").upsert(upsertPayload, onConflict: "oauth_provider,oauth_subject").execute()
 
         guard let member = try await fetchMember(id: userId) else {
             throw AuthError.databaseError(underlying: NSError(
