@@ -150,9 +150,46 @@ struct AuthService {
 
     /// Get the current authenticated user as a `Member` row. Returns
     /// nil if the session exists but the member row doesn't.
+    ///
+    /// 2026-06-24: if the stored session is expired, attempt to
+    /// refresh it first. The Supabase client's local session is
+    /// kept around even when expired (per the SupabaseClient.swift
+    /// `emitLocalSessionAsInitialSession: true` opt-in). Without
+    /// this refresh, the iOS app force-closes-then-reopens into
+    /// `.signedOut` because the expired JWT can't fetch the member
+    /// row → auth refresh fails → user has to Sign in with Apple
+    /// again.
+    ///
+    /// The refresh is best-effort: if it fails (network down,
+    /// refresh token revoked), the function returns nil and the
+    /// caller treats it as "no session."
     func currentMember() async throws -> Member? {
         let session = try await client.auth.session
-        return try await fetchMember(id: session.user.id)
+        // Refresh the session if it's expired or about to expire
+        // (within 60s). The SDK's auto-refresh kicks in for normal
+        // API calls but not for this initial lookup after force-close.
+        if session.isExpired || isAboutToExpire(session) {
+            print("[AuthService] stored session expired or near-expiry; refreshing...")
+            do {
+                _ = try await client.auth.refreshSession()
+                print("[AuthService] session refresh succeeded")
+            } catch {
+                print("[AuthService] session refresh failed: \(error)")
+                return nil
+            }
+        }
+        // After refresh (or if not needed), re-read the session
+        // (the SDK updates the in-memory session after refresh)
+        let freshSession = try await client.auth.session
+        return try await fetchMember(id: freshSession.user.id)
+    }
+
+    /// Returns true if the session expires within the next 60 seconds.
+    /// We refresh proactively to avoid races where the session
+    /// expires between the check and the actual API call.
+    private func isAboutToExpire(_ session: Session, within seconds: TimeInterval = 60) -> Bool {
+        guard let expiresAt = session.expiresAt else { return false }
+        return expiresAt.timeIntervalSinceNow < seconds
     }
 
     /// Fetch a member by ID.
