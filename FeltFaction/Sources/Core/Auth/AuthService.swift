@@ -55,8 +55,14 @@ struct AuthService {
 
         // 1. Upsert the member row with the OAuth identity
         let displayName = oauthResult.displayName ?? ""
+        // 2026-06-24: omit the id in the payload.
+        // PostgREST preserves the existing row's id
+        // on upsert conflict resolution, which is
+        // what we want — keeps the FK chain
+        // felty_invite_codes.created_by → members.id
+        // intact.
         let upsertPayload = MemberUpsert(
-            id: userId.uuidString,
+            id: nil,  // <- omit; let PostgREST resolve
             name: displayName,
             oauthProvider: oauthResult.provider,
             oauthSubject: oauthResult.subject,
@@ -226,8 +232,22 @@ struct AuthService {
 /// `joined_via_code`, `claimed_by_id`, `onboarding_complete`,
 /// `broadcast_*` columns added by the v1 migration.
 struct MemberUpsert: Encodable {
-    let id: String
-    let name: String
+        // 2026-06-24: id is now OPTIONAL and excluded
+        // when nil. The upsert sends only the OAuth
+        // identity columns + the invite fields; if a
+        // row already exists with the same
+        // oauth_provider+oauth_subject, PostgREST
+        // UPDATEs that row's matching columns and
+        // preserves its existing id. This is critical
+        // because the FK
+        // felty_invite_codes_created_by_fkey rejects
+        // any DELETE-or-replace of the id (the default
+        // NO ACTION). Sending a new id here would
+        // update the existing row's id, which
+        // Postgres interprets as DELETE+INSERT →
+        // FK violation.
+        let id: String?
+        let name: String
     let oauthProvider: String
     let oauthSubject: String
     let email: String?
@@ -372,8 +392,14 @@ extension AuthService {
         let existing = try await fetchMember(id: userId)
 
         let displayName = oauthResult.displayName ?? existing?.name ?? ""
+        // 2026-06-24: see consumeInvitation() above for
+        // why id is nil. PostgREST preserves the
+        // existing row's id on conflict resolution;
+        // this keeps the FK
+        // felty_invite_codes.created_by → members.id
+        // intact.
         let upsertPayload = MemberUpsertFromOAuth(
-            id: userId.uuidString,
+            id: nil,
             name: displayName,
             oauthProvider: oauthResult.provider,
             oauthSubject: oauthResult.subject,
@@ -413,8 +439,10 @@ extension AuthService {
 /// here. The `oauth_subject` and `oauth_provider` are still set —
 /// we need them for the identity claim.
 struct MemberUpsertFromOAuth: Encodable {
-    let id: String
-    let name: String
+        // 2026-06-24: see MemberUpsert above for why
+        // id is now optional. Same FK rationale.
+        let id: String?
+        let name: String
     let oauthProvider: String
     let oauthSubject: String
     let email: String?
