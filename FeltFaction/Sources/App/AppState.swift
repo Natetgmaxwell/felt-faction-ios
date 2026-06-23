@@ -2049,7 +2049,7 @@ final class AppState {
     ///    set) or `.vaultLocked` (brand new user, or returning
     ///    user without `invite_key` — they enter the code in
     ///    `InvitationGateView` to unlock).
-    func completeSignInWithApple(idToken: String, displayName: String? = nil, email: String? = nil) async {
+    func completeSignInWithApple(idToken: String, subject: String, displayName: String? = nil, email: String? = nil) async {
         isSigningIn = true
         defer { isSigningIn = false }
         do {
@@ -2057,9 +2057,18 @@ final class AppState {
             try await authService.signInWithApple(idToken: idToken, nonce: "")
 
             // 2. Build the OAuthResult for member creation
+            // 2026-06-24: subject is REQUIRED (was "").
+            // The Apple subject UUID is the natural
+            // cross-table key for the members row.
+            // Empty subject = every sign-in creates a
+            // new row + the row is empty-named + rsvp
+            // fails RLS because auth.uid() doesn't
+            // match the row's id.
+            // (verified via diagnostic prints in
+            // commit e69cb1a)
             let oauthResult = OAuthResult(
                 provider: "apple",
-                subject: "",
+                subject: subject,
                 email: email,
                 displayName: displayName
             )
