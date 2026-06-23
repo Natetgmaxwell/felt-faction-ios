@@ -193,6 +193,12 @@ struct AuthService {
     /// caller treats it as "no session."
     func currentMember() async throws -> Member? {
         let session: Auth.Session = try await client.auth.session
+        // 2026-06-24: DIAGNOSTIC PRINTS to see session
+        // state on launch.
+        print("[AuthService.currentMember] DIAG: session.isExpired = \(session.isExpired)")
+        print("[AuthService.currentMember] DIAG: session.user.id = \(session.user.id)")
+        let now = Date().timeIntervalSince1970
+        print("[AuthService.currentMember] DIAG: session.expiresAt - now = \(session.expiresAt - now) seconds")
         // Refresh the session if it's expired or about to expire
         // (within 60s). The SDK's auto-refresh kicks in for normal
         // API calls but not for this initial lookup after force-close.
@@ -501,7 +507,17 @@ extension AuthService {
         // returning user.
         let existing = try await fetchMember(id: userId)
 
+        // 2026-06-24: DIAGNOSTIC PRINTS to find why
+        // member name keeps getting written to null.
+        // Will be removed once the actual bug is
+        // confirmed.
+        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.displayName = \(oauthResult.displayName ?? "<nil>")")
+        print("[AuthService.createMemberFromOAuth] DIAG: existing?.name = \(existing?.name ?? "<nil or no row>")")
+        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.provider = \(oauthResult.provider)")
+        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.subject = \(oauthResult.subject)")
+        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.email = \(oauthResult.email ?? "<nil>")")
         let displayName = oauthResult.displayName ?? existing?.name ?? ""
+        print("[AuthService.createMemberFromOAuth] DIAG: resolved displayName = '\(displayName)' (will be written to members.name)")
         // 2026-06-24: see consumeInvitation() above for
         // why id is nil. PostgREST preserves the
         // existing row's id on conflict resolution;

@@ -334,6 +334,19 @@ final class AppState {
             // `event_attendance_member_id_event_id_key`
             // (per the user's xcode console error) —
             // the column names match.
+            // 2026-06-24: DIAGNOSTIC PRINTS to find
+            // why claim-your-seat still fails after
+            // the RLS migration. Will be removed
+            // once the actual blocker is identified.
+            do {
+                let session = try await authService.client.auth.session
+                print("[AppState.rsvp] DIAG: session.user.id = \(session.user.id)")
+                print("[AppState.rsvp] DIAG: param memberId = \(memberId)")
+                print("[AppState.rsvp] DIAG: session vs memberId match = \(session.user.id == memberId)")
+                print("[AppState.rsvp] DIAG: session.isExpired = \(session.isExpired)")
+            } catch {
+                print("[AppState.rsvp] DIAG: couldn't read session: \(error)")
+            }
             try await authService.client
                 .from("event_attendance")
                 .upsert(
@@ -346,14 +359,14 @@ final class AppState {
                 )
                 .execute()
         } catch {
-            // Real errors (network, RLS, schema) still
-            // surface here. After the upsert+onConflict
-            // fix, the only expected failure mode is
-            // for actual non-conflict errors (a v0.1
-            // follow-up could surface these via
-            // `appState.lastAuthError` + a briefing
-            // error banner).
+            // 2026-06-24: enhanced error logging —
+            // print the full error (including
+            // PostgreSQL error code, hint, and the
+            // specific RLS policy that fired).
             print("[AppState.rsvp] failed: \(error.localizedDescription)")
+            print("[AppState.rsvp] DIAG: full error: \(error)")
+            print("[AppState.rsvp] DIAG: error _code: \((error as NSError).code)")
+            print("[AppState.rsvp] DIAG: error domain: \((error as NSError).domain)")
         }
     }
     /// Cancel an RSVP. Deletes the `event_attendance` row
