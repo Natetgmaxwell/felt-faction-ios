@@ -119,33 +119,6 @@ struct AuthService {
 
     // MARK: - Session
 
-    /// Fetch a member by their OAuth identity
-    /// (provider + subject). Used by the post-upsert
-    /// fetch path in consumeInvitation() and
-    /// createMemberFromOAuth() because the upsert
-    /// omits the `id` field (FK safety) — the
-    /// existing row's id may be a different UUID
-    /// than the Apple auth's userId (the row was
-    /// originally created via Telegram or admin
-    /// invite, with a different id).
-    ///
-    /// 2026-06-24: added because the post-upsert
-    /// `fetchMember(id: userId)` was returning nil
-    /// for returning users whose existing members.id
-    /// != auth.session.user.id. The OAuth identity
-    /// is the natural cross-table key.
-    func fetchMemberByOAuth(provider: String, subject: String) async throws -> Member? {
-        let members: [Member] = try await client
-            .from("members")
-            .select()
-            .eq("oauth_provider", value: provider)
-            .eq("oauth_subject", value: subject)
-            .limit(1)
-            .execute()
-            .value
-        return members.first
-    }
-
     /// Get the current authenticated user as a `Member` row. Returns
     /// nil if the session exists but the member row doesn't.
     func currentMember() async throws -> Member? {
@@ -240,27 +213,19 @@ struct AuthService {
             .eq("id", value: invite.id.uuidString)
             .execute()
 
-        // 2026-06-24: fetch by OAuth identity, not by
-                // userId. The upsert preserves the existing
-                // row's id (FK safety), which may be a
-                // different UUID than the Apple auth's
-                // userId. The OAuth identity is the natural
-                // cross-table key.
-                guard let member = try await fetchMemberByOAuth(
-                    provider: oauthResult.provider,
-                    subject: oauthResult.subject
-                ) else {
-                    throw AuthError.databaseError(underlying: NSError(
-                        domain: "AuthService",
-                        code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: "Member row missing after consume (oauth=\(oauthResult.provider), subject=\(oauthResult.subject))"]
-                    ))
-                }
-                return member
-            }
+        // 3. Fetch the resulting member
+        guard let member = try await fetchMember(id: memberId) else {
+            throw AuthError.databaseError(underlying: NSError(
+                domain: "AuthService",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Member row missing after link"]
+            ))
         }
+        return member
+    }
+}
 
-        // MARK: - Supabase payload structs
+// MARK: - Supabase payload structs
 
 /// Payload for upserting a `members` row after OAuth sign-in.
 /// Maps to the `oauth_provider`, `oauth_subject`, `invite_key`,
@@ -450,16 +415,11 @@ extension AuthService {
         // same fix.
         try await client.from("members").upsert(upsertPayload, onConflict: "oauth_provider,oauth_subject").execute()
 
-        // 2026-06-24: fetch by OAuth identity, not by
-        // userId. Same rationale as consumeInvitation().
-        guard let member = try await fetchMemberByOAuth(
-            provider: oauthResult.provider,
-            subject: oauthResult.subject
-        ) else {
+        guard let member = try await fetchMember(id: userId) else {
             throw AuthError.databaseError(underlying: NSError(
                 domain: "AuthService",
                 code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "Member row missing after create-from-OAuth (oauth=\(oauthResult.provider), subject=\(oauthResult.subject))"]
+                userInfo: [NSLocalizedDescriptionKey: "Member row missing after create-from-OAuth"]
             ))
         }
         return member
