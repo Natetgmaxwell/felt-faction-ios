@@ -270,29 +270,13 @@ struct AuthService {
 
     /// Exchange an Apple ID token for a Supabase session.
     func signInWithApple(idToken: String, nonce: String) async throws {
-        // 2026-06-24 DIAG: print the idToken's
-        // header (raw, no decode) to confirm
-        // we're sending the Apple identity
-        // token. The kid in the decoded header
-        // will tell us whose JWT it is.
-        let idTokenHeader = idToken.components(separatedBy: ".").first ?? "<no header>"
-        print("[AuthService.signInWithApple] DIAG: idToken header (b64URL) = \(idTokenHeader)")
-        print("[AuthService.signInWithApple] DIAG: nonce length = \(nonce.count)")
-        do {
-            try await client.auth.signInWithIdToken(
-                credentials: .init(
-                    provider: .apple,
-                    idToken: idToken,
-                    nonce: nonce
-                )
+        try await client.auth.signInWithIdToken(
+            credentials: .init(
+                provider: .apple,
+                idToken: idToken,
+                nonce: nonce
             )
-            let session = try await client.auth.session
-            let postHeader = session.accessToken.components(separatedBy: ".").first ?? "<no header>"
-            print("[AuthService.signInWithApple] DIAG: post-exchange accessToken header (b64URL) = \(postHeader)")
-        } catch {
-            print("[AuthService.signInWithApple] DIAG: signInWithIdToken threw: \(error)")
-            throw error
-        }
+        )
     }
 
     /// Exchange a Google ID token for a Supabase session.
