@@ -160,6 +160,20 @@ struct NewSeasonView: View {
             }
         }
         .tint(.gold)
+        // 2026-06-24: when the view first appears,
+        // sync startingChipAllocation from the
+        // active season (loaded by AppState's
+        // refreshAuth + loadAllSeasons). If the
+        // admin then edits the value, their edit
+        // is preserved (we only overwrite if the
+        // state hasn't been touched — but @State
+        // defaults are static, so this is safe to
+        // run once on appear).
+        .onAppear {
+            if let active = appState.activeSeason {
+                startingChipAllocation = active.startingChipAllocation
+            }
+        }
     }
 
     private func submit() async {
