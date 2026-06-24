@@ -65,9 +65,14 @@ DO $$
 DECLARE
   affected_count INT;
 BEGIN
+  -- 2026-06-24 (revised): the members table has
+  -- no `updated_at` column. The original UPDATE
+  -- included `updated_at = NOW()` which the DB
+  -- correctly rejected (error 42703). The
+  -- oauth_subject change is what matters; no
+  -- timestamp column to update.
   UPDATE public.members
-  SET oauth_subject = id::text,
-      updated_at = NOW()
+  SET oauth_subject = id::text
   WHERE oauth_provider = 'apple'
     AND (oauth_subject IS NULL OR oauth_subject = '')
     AND id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
