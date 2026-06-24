@@ -165,6 +165,24 @@ struct NewSeasonView: View {
         // state hasn't been touched — but @State
         // defaults are static, so this is safe to
         // run once on appear).
+        // 2026-06-24: use .onChange(of: appState.activeSeason)
+        // to handle the race between view appearance
+        // and the async loadActiveSeason(). The prior
+        // .onAppear fired once when the modal opened,
+        // but appState.activeSeason may still be nil
+        // at that moment (refreshAuth is an async Task
+        // in AppState.init). .onChange fires whenever
+        // activeSeason transitions from nil to a
+        // Season (or from one Season to another),
+        // so the field syncs reliably.
+        .onChange(of: appState.activeSeason) { _, newSeason in
+            if let active = newSeason {
+                startingChipAllocation = active.startingChipAllocation
+            }
+        }
+        // Keep the .onAppear as a fallback for the
+        // case where activeSeason is already loaded
+        // by the time the view appears (cached state).
         .onAppear {
             if let active = appState.activeSeason {
                 startingChipAllocation = active.startingChipAllocation
