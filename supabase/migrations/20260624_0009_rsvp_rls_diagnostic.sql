@@ -21,9 +21,13 @@
 -- =============================================================================
 -- 1. Diagnostic function: report auth.uid()
 -- =============================================================================
+-- 2026-06-24 (revised): renamed the 'current_user' column
+-- to 'user_email' (Postgres reserved keyword — error
+-- 42601 at the CREATE FUNCTION call). The function
+-- body is unchanged.
 CREATE OR REPLACE FUNCTION public.diag_auth_uid() RETURNS TABLE(
   auth_uid UUID,
-  current_user TEXT,
+  user_email TEXT,
   is_authenticated BOOLEAN
 )
 LANGUAGE plpgsql
@@ -34,7 +38,7 @@ BEGIN
   RETURN QUERY
   SELECT
     auth.uid() AS auth_uid,
-    coalesce(auth.jwt()->>'email', 'unknown') AS current_user,
+    coalesce(auth.jwt()->>'email', 'unknown') AS user_email,
     (auth.uid() IS NOT NULL) AS is_authenticated;
 END;
 $$;
