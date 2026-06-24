@@ -175,8 +175,16 @@ private struct WelcomeView: View {
             // The current code path results in
             // auth.uid() = NULL. Switching to
             // SignInManager fixes this.
+            // 2026-06-24 (MVP Slice 1 — first
+            // principles): replaced SignInManager
+            // with an inline Apple sign-in flow.
+            // Uses the SDK's signInWithIdToken
+            // directly with a real nonce. The
+            // SignInManager class is unused for
+            // sign-in now (still exists for future
+            // Google support).
             Button {
-                appState.signInManager.startSignInWithApple()
+                appState.signInWithAppleInline()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "applelogo")

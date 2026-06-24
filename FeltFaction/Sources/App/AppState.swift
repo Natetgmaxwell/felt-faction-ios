@@ -1,4 +1,6 @@
 import Foundation
+import AuthenticationServices
+import CryptoKit
 import Observation
 import Supabase
 
@@ -2088,6 +2090,50 @@ final class AppState {
     ///    set) or `.vaultLocked` (brand new user, or returning
     ///    user without `invite_key` — they enter the code in
     ///    `InvitationGateView` to unlock).
+    /// 2026-06-24 (MVP Slice 1 — first principles):
+    /// Inline Apple sign-in flow. The simplest
+    /// possible Supabase pattern: generate a
+    /// nonce, set up the Apple auth request,
+    /// handle the credential, call
+    /// signInWithIdToken directly with the
+    /// raw nonce (NOT sha256 — Supabase hashes
+    /// it server-side).
+    func signInWithAppleInline() {
+        let rawNonce = UUID().uuidString
+        let hashedNonce = sha256(rawNonce)
+
+        let provider = ASAuthorizationAppleIDProvider()
+        let request = provider.createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = hashedNonce
+
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        let delegate = AppleSignInDelegate(
+            rawNonce: rawNonce,
+            appState: self
+        )
+        controller.delegate = delegate
+        controller.presentationContextProvider = delegate
+        controller.performRequests()
+        // Keep the delegate alive — it's a
+        // class type so we need to retain it.
+        // Stored on the AppState for the
+        // duration of the auth flow.
+        self.appleSignInDelegate = delegate
+    }
+
+    /// Retained Apple Sign-In delegate (see
+    /// signInWithAppleInline above).
+    private var appleSignInDelegate: AppleSignInDelegate?
+
+    /// SHA256 helper for the nonce (per
+    /// Apple's recommendation).
+    private func sha256(_ input: String) -> String {
+        let inputData = Data(input.utf8)
+        let hash = SHA256.hash(data: inputData)
+        return hash.map { String(format: "%02x", $0) }.joined()
+    }
+
     func completeSignInWithApple(idToken: String, subject: String, displayName: String? = nil, email: String? = nil) async {
         isSigningIn = true
         defer { isSigningIn = false }
