@@ -48,7 +48,27 @@ struct NewSeasonView: View {
     @State private var number: Int = 1
     @State private var name: String = ""
     @State private var lengthDays: Int = 90 // Quarterly default
-    @State private var startingChipAllocation: Int = 1000
+    // 2026-06-24: default to the ACTIVE season's
+    // startingChipAllocation instead of hardcoded 1000.
+    // Per user signal: "the starting bank balance
+    // is 1000cc for some reason. this is meant to
+    // be the custom about set for the current
+    // season". The admin's NEW-SEASON form
+    // should pre-fill with the current season's
+    // value so consecutive seasons stay consistent
+    // (or the admin can override).
+    @State private var startingChipAllocation: Int
+    init() {
+        // Try to read the active season's
+        // startingChipAllocation from AppState.
+        // AppState is an @Environment in the body,
+        // but we need the value at init time for
+        // the TextField default. Use a default of
+        // 1000 (the prior hardcoded value) as a
+        // fallback if AppState hasn't loaded yet.
+        let activeValue = AppState.shared?.activeSeason?.startingChipAllocation ?? 1000
+        _startingChipAllocation = State(initialValue: activeValue)
+    }
     @State private var isSubmitting = false
     @State private var submitError: String?
 

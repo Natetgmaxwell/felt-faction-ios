@@ -234,6 +234,21 @@ struct AuthService {
         return session.expiresAt - now < seconds
     }
 
+    /// Fetch a member by their id (Apple subject UUID).
+    /// Used by refreshAuth as a FALLBACK after the
+    /// OAuth-identity lookup fails. This handles the
+    /// case where the user signed in with a prior
+    /// broken build (oauth_subject="") — the
+    /// member row's id IS the Apple subject UUID,
+    /// so fetchMember(id: session.user.id) finds it.
+    /// 2026-06-24: added because the OAuth-identity
+    /// lookup alone can't find rows from prior
+    /// broken sign-ins.
+    func currentMemberByID() async throws -> Member? {
+        let session = try await client.auth.session
+        return try await fetchMember(id: session.user.id)
+    }
+
     /// Fetch a member by ID.
     private func fetchMember(id: UUID) async throws -> Member? {
         let members: [Member] = try await client

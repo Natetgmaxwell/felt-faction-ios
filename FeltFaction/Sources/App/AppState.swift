@@ -123,7 +123,36 @@ final class AppState {
     /// - No `invite_key` → `.vaultLocked(role)` → InvitationGateView
     func refreshAuth() async {
         do {
-            if let member = try await authService.currentMember() {
+            // 2026-06-24: use the OAuth-identity lookup
+            // path instead of fetchMember(id: session.user.id).
+            // The session.user.id is the Apple subject UUID;
+            // the member row's id may be a DIFFERENT UUID
+            // (the original onboarding UUID from when
+            // the row was created). Per commit 1631211's
+            // pattern, the OAuth identity is the natural
+            // cross-table key.
+            // For users who signed in with a prior broken
+            // build (oauth_subject=""), there's an
+            // orphan row in the DB — the OAuth-identity
+            // lookup won't find it (subject is empty),
+            // but the row will be cleaned up by a
+            // follow-up migration. For NEW sign-ins
+            // (after commit 0f47d55 fixed the subject
+            // flow), the lookup finds the row and
+            // refreshAuth routes correctly.
+            let session = try await authService.client.auth.session
+            let provider = "apple"
+            let subject = session.user.id.uuidString
+            // Try OAuth-identity lookup first; fall back
+            // to id lookup for backwards compatibility
+            // with prior sign-ins where the subject was
+            // empty (those rows have id = the Apple
+            // subject).
+            let member = try await authService.fetchMemberByOAuth(
+                provider: provider,
+                subject: subject
+            ) ?? authService.currentMemberByID()
+            if let member = member {
                 self.currentMember = member
                 let role: Role = member.isAdmin == true ? .admin : .member
                 if member.inviteKey == nil {
