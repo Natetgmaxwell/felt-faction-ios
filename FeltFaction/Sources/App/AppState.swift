@@ -2208,10 +2208,17 @@ final class AppState {
     fileprivate func completeSignIn(oauthResult: OAuthResult, idToken: String, nonce: String) async {
         isSigningIn = true
         defer { isSigningIn = false }
+        // 2026-06-24 DIAG: confirm SignInManager path
+        // is firing with the REAL nonce (was empty
+        // string in the prior RootView path).
+        print("[AppState.completeSignIn] DIAG: provider = \(oauthResult.provider), nonce length = \(nonce.count), idToken prefix = \(idToken.prefix(30))")
         do {
             // 1. Exchange OAuth credentials with Supabase
             if oauthResult.provider == "apple" {
                 try await authService.signInWithApple(idToken: idToken, nonce: nonce)
+                // DIAG: confirm the session was updated
+                let session = try await authService.client.auth.session
+                print("[AppState.completeSignIn] DIAG: post-signIn session accessToken prefix = \(session.accessToken.prefix(50))")
             } else {
                 try await authService.signInWithGoogle(idToken: idToken, nonce: nonce)
             }
