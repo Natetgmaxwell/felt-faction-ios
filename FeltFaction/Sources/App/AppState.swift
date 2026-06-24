@@ -161,10 +161,18 @@ final class AppState {
             // with prior sign-ins where the subject was
             // empty (those rows have id = the Apple
             // subject).
-            let member = try await authService.fetchMemberByOAuth(
+            //
+            // 2026-06-24: can't use ?? here because
+            // currentMemberByID() is async and ??'s
+            // right-hand side is an autoclosure (not
+            // concurrent). Use if let instead.
+            var member = try await authService.fetchMemberByOAuth(
                 provider: provider,
                 subject: subject
-            ) ?? authService.currentMemberByID()
+            )
+            if member == nil {
+                member = try await authService.currentMemberByID()
+            }
             if let member = member {
                 self.currentMember = member
                 let role: Role = member.isAdmin == true ? .admin : .member
