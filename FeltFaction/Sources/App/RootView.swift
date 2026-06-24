@@ -176,7 +176,7 @@ private struct WelcomeView: View {
             // auth.uid() = NULL. Switching to
             // SignInManager fixes this.
             Button {
-                appState.signInManager.signInWithApple()
+                appState.signInManager.startSignInWithApple()
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "applelogo")
