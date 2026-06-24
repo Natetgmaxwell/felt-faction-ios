@@ -337,76 +337,35 @@ final class AppState {
     /// session status, set by the admin's live
     /// settlement flow.
     func rsvp(eventId: UUID, memberId: UUID, status: String = "confirmed") async {
-        // 2026-06-24 (Slice 2 — Edge Function pivot):
-        // The direct event_attendance upsert was failing
-        // with RLS rejection (17 commits, no fix). The
-        // debug spec recommended pivoting to a
-        // server-side Edge Function (Q1) which uses
-        // the service role to bypass RLS.
-        //
-        // This method now calls the rsvp-seat Edge
-        // Function with the cached Apple identity
-        // token. The function validates the token
-        // against Apple's public keys, looks up the
-        // members row by Apple subject, and writes
-        // the event_attendance row using the service
-        // role.
-        //
-        // The local memberId param is no longer
-        // needed (the Edge Function resolves it from
-        // the Apple token). We keep the param for
-        // backward compat with existing call sites.
-        guard let appleToken = storedAppleIDToken else {
-            print("[AppState.rsvp] failed: no stored Apple identity token. User needs to sign in with Apple first.")
-            return
-        }
-
-        // Call the rsvp-seat Edge Function.
-        let supabaseURL = BuildConfig.supabaseURL
-        guard let url = URL(string: "\(supabaseURL)/functions/v1/rsvp-seat") else {
-            print("[AppState.rsvp] failed: invalid Edge Function URL")
-            return
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // Use the anon key (the Edge Function
-        // validates the Apple identity token
-        // server-side).
-        request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "Authorization")
-        request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
-        let body: [String: String] = [
-            "event_id": eventId.uuidString,
-            "apple_id_token": appleToken,
-            "status": status
-        ]
+        // 2026-06-24 (MVP Slice 2 — first principles):
+        // Direct upsert. The RLS policy added in
+        // migration 20260624_0005 lets authenticated
+        // users INSERT/UPDATE their own attendance
+        // rows. If sign-in works (Slice 1), this
+        // works.
         do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            struct RSVPCreate: Codable {
+                let event_id: UUID
+                let member_id: UUID
+                let status: String
+            }
+            // memberId param is the Supabase
+            // auth.users.id (== session.user.id).
+            // This matches the RLS policy's
+            // `member_id = auth.uid()`.
+            try await authService.client
+                .from("event_attendance")
+                .upsert(
+                    RSVPCreate(
+                        event_id: eventId,
+                        member_id: memberId,
+                        status: status
+                    ),
+                    onConflict: "member_id,event_id"
+                )
+                .execute()
         } catch {
-            print("[AppState.rsvp] failed: could not encode request body — \(error)")
-            return
-        }
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse else {
-                print("[AppState.rsvp] failed: invalid HTTP response")
-                return
-            }
-            if httpResponse.statusCode != 200 {
-                let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
-                print("[AppState.rsvp] failed: HTTP \(httpResponse.statusCode) — \(bodyText)")
-                return
-            }
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let ok = json["ok"] as? Bool, ok {
-                print("[AppState.rsvp] succeeded via Edge Function")
-            } else {
-                let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
-                print("[AppState.rsvp] failed: Edge Function returned not-ok — \(bodyText)")
-            }
-        } catch {
-            print("[AppState.rsvp] failed: URLSession error — \(error)")
+            print("[AppState.rsvp] failed: \(error.localizedDescription)")
         }
     }
 
