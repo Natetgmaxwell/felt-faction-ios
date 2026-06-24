@@ -388,15 +388,15 @@ final class AppState {
             // why claim-your-seat still fails after
             // the RLS migration. Will be removed
             // once the actual blocker is identified.
-            do {
-                let session = try await authService.client.auth.session
-                print("[AppState.rsvp] DIAG: session.user.id = \(session.user.id)")
-                print("[AppState.rsvp] DIAG: param memberId = \(memberId)")
-                print("[AppState.rsvp] DIAG: session vs memberId match = \(session.user.id == memberId)")
-                print("[AppState.rsvp] DIAG: session.isExpired = \(session.isExpired)")
-            } catch {
-                print("[AppState.rsvp] DIAG: couldn't read session: \(error)")
-            }
+            // 2026-06-24: read the session once at the
+            // top of the do-block (was scoped to a
+            // nested diagnostic do-block before, which
+            // made it inaccessible to the upsert).
+            let session = try await authService.client.auth.session
+            print("[AppState.rsvp] DIAG: session.user.id = \(session.user.id)")
+            print("[AppState.rsvp] DIAG: param memberId = \(memberId)")
+            print("[AppState.rsvp] DIAG: session vs memberId match = \(session.user.id == memberId)")
+            print("[AppState.rsvp] DIAG: session.isExpired = \(session.isExpired)")
             // 2026-06-24: use session.user.id (the Supabase
             // auth.users.id) as member_id for the INSERT.
             // The RLS policy checks `member_id =
