@@ -2182,17 +2182,36 @@ final class AppState {
             // 1. Exchange OAuth credentials with Supabase
             if oauthResult.provider == "apple" {
                 self.storedAppleIDToken = idToken
+                print("[AppState.completeSignIn] DIAG: starting Apple sign-in, subject = \(oauthResult.subject.prefix(20))...")
                 try await authService.signInWithApple(idToken: idToken, nonce: nonce)
+                print("[AppState.completeSignIn] DIAG: Apple sign-in complete")
             } else {
                 try await authService.signInWithGoogle(idToken: idToken, nonce: nonce)
             }
 
             // 2. If there's a pending invite, consume it
             if let invite = pendingInvite {
+                print("[AppState.completeSignIn] DIAG: consuming pending invite")
                 let member = try await authService.consumeInvitation(invite, oauthResult: oauthResult)
                 self.currentMember = member
-            } else if let member = try await authService.currentMember() {
-                self.currentMember = member
+                print("[AppState.completeSignIn] DIAG: invite consumed, member id = \(member.id)")
+            } else {
+                print("[AppState.completeSignIn] DIAG: no pending invite, fetching currentMember")
+                if let member = try await authService.currentMember() {
+                    self.currentMember = member
+                    print("[AppState.completeSignIn] DIAG: currentMember found, id = \(member.id)")
+                } else {
+                    // 2026-06-24: the currentMember lookup
+                    // returned nil — the members row
+                    // doesn't exist for this Apple
+                    // subject. Create the member row
+                    // on-the-fly (v0.1 follow-up: a
+                    // more robust flow).
+                    print("[AppState.completeSignIn] DIAG: currentMember is nil, creating from OAuth")
+                    let member = try await authService.createMemberFromOAuth(oauthResult)
+                    self.currentMember = member
+                    print("[AppState.completeSignIn] DIAG: member created, id = \(member.id)")
+                }
             }
 
             // 3. Load the active season + session
@@ -2204,11 +2223,16 @@ final class AppState {
                 self.authState = .signedIn(member.isAdmin == true ? .admin : .member)
                 self.pendingInvite = nil
                 self.lastAuthError = nil
+                print("[AppState.completeSignIn] DIAG: authState set to signedIn (role = \(member.isAdmin == true ? "admin" : "member"))")
 
                 // 5. Register for push notifications now that we're signed in
                 await PushNotificationManager.shared.requestAuthorizationAndRegister()
+            } else {
+                print("[AppState.completeSignIn] DIAG: currentMember STILL nil after all attempts — authState NOT set!")
+                self.lastAuthError = "Sign-in completed but no member row could be created or found."
             }
         } catch {
+            print("[AppState.completeSignIn] DIAG: caught error: \(error)")
             self.lastAuthError = error.localizedDescription
         }
     }
