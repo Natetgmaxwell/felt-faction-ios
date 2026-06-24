@@ -1,0 +1,86 @@
+-- 2026-06-24: populate missing member names
+-- (the user's row has name = '')
+--
+-- **Context:**
+-- The user's row has name = ''
+-- because:
+-- 1. Prior broken sign-ins (before
+--    commit 0f47d55) wrote the row
+--    with name = '' (Apple
+--    provided no fullName on those
+--    sign-ins)
+-- 2. After commit 0f47d55, NEW
+--    sign-ins correctly populate
+--    the row, but the existing
+--    empty-name row was updated
+--    by the OAuth-identity upsert
+--    — Apple still doesn't provide
+--    fullName on subsequent
+--    sign-ins (privacy rule)
+-- 3. The priority chain in
+--    createMemberFromOAuth:
+--    oauthResult.displayName (nil)
+--    ?? existing?.name ('' — from
+--    the broken row)
+--    ?? '' — RESOLVES TO ''
+-- 4. The next sign-in writes ''
+--    again (preserving the broken
+--    state)
+--
+-- **The fix:**
+-- Direct-UPDATE the user's row to
+-- set a real name. The admin knows
+-- who the user is; the iOS app
+-- can't recover the Apple-provided
+-- fullName (it's gone).
+--
+-- **For the user's CURRENT row:**
+-- Nate Maxwell is the user's name.
+-- Run this UPDATE directly.
+
+UPDATE public.members
+SET name = 'Nate Maxwell'
+WHERE id = 'fda2c638-f69f-436c-9725-681b62f2b216'
+  AND (name IS NULL OR name = '');
+
+-- =============================================================================
+-- Verify
+-- =============================================================================
+--
+-- After applying:
+--   SELECT id, name, oauth_provider, oauth_subject
+--   FROM public.members
+--   WHERE id = 'fda2c638-f69f-436c-9725-681b62f2b216';
+--
+-- Expected: name = 'Nate Maxwell',
+-- oauth_provider = 'apple',
+-- oauth_subject =
+-- '000417.a617028500354e038cda2d22d8a3dbad.0229'.
+--
+-- For other members with empty names
+-- (Nate, Connor, Nathan — all
+-- admins per prior turns):
+-- Run similar UPDATEs for each:
+--
+--   UPDATE public.members
+--   SET name = '<their-name>'
+--   WHERE id = '<their-uuid>'
+--     AND (name IS NULL OR name = '');
+--
+-- (The user can copy-paste this
+-- template for each empty-name
+-- row, replacing the name + UUID.)
+--
+-- **Why a one-off SQL and not an
+-- iOS-side fix:** Apple doesn't
+-- provide fullName on sign-ins
+-- after the first one (privacy rule).
+-- The iOS app can't recover the
+-- name from anywhere. The admin
+-- (or the user via a Settings
+-- "Edit Name" UI — a v0.1
+-- follow-up) must set it.
+--
+-- =============================================================================
+-- End of 20260624_0008_populate_member_names.sql
+-- =============================================================================

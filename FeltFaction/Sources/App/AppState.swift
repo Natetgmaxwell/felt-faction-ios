@@ -141,8 +141,21 @@ final class AppState {
             // flow), the lookup finds the row and
             // refreshAuth routes correctly.
             let session = try await authService.client.auth.session
-            let provider = "apple"
-            let subject = session.user.id.uuidString
+            // 2026-06-24 (revised): the OAuth subject is
+            // NOT session.user.id (which is the Supabase
+            // auth.users UUID). It's in
+            // identities[].identityData["sub"] — the
+            // value the OAuth provider (Apple) sent as
+            // the stable subject. For Apple sign-in, this
+            // is a string like
+            // "000417.a617028500354e038cda2d22d8a3dbad.0229".
+            // This must match the value written to
+            // members.oauth_subject by the sign-in flow.
+            // (Discovered via user's diagnostic query
+            // showing oauth_subject = that format.)
+            let identity = session.user.identities?.first { $0.provider == "apple" }
+            let subject: String = identity?.identityData?["sub"]?.value as? String ?? session.user.id.uuidString
+            let provider = identity?.provider ?? "apple"
             // Try OAuth-identity lookup first; fall back
             // to id lookup for backwards compatibility
             // with prior sign-ins where the subject was
