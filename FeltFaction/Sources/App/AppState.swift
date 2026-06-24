@@ -397,12 +397,26 @@ final class AppState {
             } catch {
                 print("[AppState.rsvp] DIAG: couldn't read session: \(error)")
             }
+            // 2026-06-24: use session.user.id (the Supabase
+            // auth.users.id) as member_id for the INSERT.
+            // The RLS policy checks `member_id =
+            // auth.uid()`, which is the Supabase auth
+            // UUID, NOT the members row's id. The
+            // user's diagnostic shows
+            // session.user.id (9DB7D397-...) != param
+            // memberId (FDA2C638-...) → RLS fires.
+            //
+            // (v0.1 follow-up: change the RLS policy
+            // to check via JOIN with auth.users on
+            // identities.identity_data->>'sub', or
+            // add a Supabase auth UUID column to
+            // members.)
             try await authService.client
                 .from("event_attendance")
                 .upsert(
                     RSVPCreate(
                         event_id: eventId,
-                        member_id: memberId,
+                        member_id: session.user.id,
                         status: status
                     ),
                     onConflict: "member_id,event_id"
