@@ -143,58 +143,54 @@ private struct WelcomeView: View {
             // directly to Supabase. Do NOT also call
             // appState.signInWithApple() (which would trigger a
             // second Apple ID sheet via the SignInManager).
-            SignInWithAppleButton(.signIn) { request in
-                request.requestedScopes = [.fullName, .email]
-            } onCompletion: { result in
-                switch result {
-                case .success(let authorization):
-                    if let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
-                       let tokenData = credential.identityToken,
-                       let token = String(data: tokenData, encoding: .utf8) {
-                        let name = formatName(credential.fullName)
-                        let email = credential.email
-                        // 2026-06-24: pass credential.user
-                        // (the Apple ID subject UUID) as
-                        // the OAuth subject. Without this,
-                        // AppState constructs OAuthResult
-                        // with subject="" which causes:
-                        // 1. Every sign-in writes a NEW
-                        //    members row (upsert key is
-                        //    oauth_provider,oauth_subject
-                        //    — empty subject = new row
-                        //    every time)
-                        // 2. The display name is always
-                        //    "" (existing?.name is nil
-                        //    because no row matches)
-                        // 3. The memberId passed to
-                        //    rsvp is from a stale row
-                        //    (Nate's original UUID) but
-                        //    auth.uid() returns the new
-                        //    Apple subject UUID — RLS
-                        //    fires
-                        // 4. Cold-start currentMember
-                        //    fails to find the row
-                        //    because session.user.id
-                        //    doesn't match members.id
-                        // (verified via diagnostic prints
-                        // in commit e69cb1a)
-                        let subject = credential.user
-                        Task {
-                            await appState.completeSignInWithApple(
-                                idToken: token,
-                                subject: subject,
-                                displayName: name,
-                                email: email
-                            )
-                        }
-                    }
-                case .failure(let error):
-                    appState.lastAuthError = error.localizedDescription
+            // 2026-06-24: replaced the direct
+            // SignInWithAppleButton with a regular
+            // Button that calls the existing
+            // SignInManager.signInWithApple() method.
+            //
+            // Why: the SignInWithAppleButton bypasses
+            // the SignInManager, which means the
+            // nonce isn't generated + passed to
+            // Supabase's signInWithIdToken. Without
+            // a valid nonce, GoTrue rejects the
+            // token exchange and the SDK stores the
+            // raw Apple identity token as the
+            // access token. PostgREST then sees
+            // auth.uid() = NULL (the Apple token's
+            // 'sub' claim is the Apple subject, not
+            // a Supabase auth.users.id).
+            //
+            // The SignInManager (already instantiated
+            // + wired as AppState's delegate in
+            // AppState.init) generates a real nonce
+            // (random 32 chars) and passes it
+            // through the full Apple auth flow →
+            // signInWithIdToken → GoTrue exchange →
+            // Supabase-issued access token.
+            //
+            // Per the user's diagnostic from
+            // commit 60ceed9's diagnostic migration:
+            //   auth_uid | user_email | is_authenticated
+            //   null     | unknown    | false
+            // The current code path results in
+            // auth.uid() = NULL. Switching to
+            // SignInManager fixes this.
+            Button {
+                appState.signInManager.signInWithApple()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "applelogo")
+                        .font(.system(size: 18, weight: .medium))
+                    Text("Sign in with Apple")
+                        .font(.system(size: 17, weight: .medium))
                 }
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(Color.white)
+                .foregroundStyle(.black)
+                .cornerRadius(8)
             }
-            .signInWithAppleButtonStyle(.white)
             .frame(maxWidth: 500)
-            .frame(height: 52)
             .disabled(appState.isSigningIn)
             .accessibilityHint("Sign in with your Apple ID")
 
