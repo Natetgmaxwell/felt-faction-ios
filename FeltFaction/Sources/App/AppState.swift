@@ -2215,10 +2215,29 @@ final class AppState {
         do {
             // 1. Exchange OAuth credentials with Supabase
             if oauthResult.provider == "apple" {
-                try await authService.signInWithApple(idToken: idToken, nonce: nonce)
-                // DIAG: confirm the session was updated
-                let session = try await authService.client.auth.session
-                print("[AppState.completeSignIn] DIAG: post-signIn session accessToken prefix = \(session.accessToken.prefix(50))")
+                do {
+                    try await authService.signInWithApple(idToken: idToken, nonce: nonce)
+                    // DIAG: confirm the session was updated
+                    let session = try await authService.client.auth.session
+                    print("[AppState.completeSignIn] DIAG: post-signIn session accessToken prefix = \(session.accessToken.prefix(50))")
+                } catch {
+                    // 2026-06-24: the accessToken prefix in
+                    // the user's diagnostic is the Apple
+                    // identity token, NOT a Supabase-
+                    // issued token. This means
+                    // signInWithIdToken is either
+                    // throwing (and the SDK stores the
+                    // Apple token anyway) or returning
+                    // the Apple token as the access
+                    // token. Print the error.
+                    print("[AppState.completeSignIn] DIAG: signInWithApple FAILED: \(error)")
+                    print("[AppState.completeSignIn] DIAG: error localized: \(error.localizedDescription)")
+                    print("[AppState.completeSignIn] DIAG: error nserror code: \((error as NSError).code)")
+                    print("[AppState.completeSignIn] DIAG: error nserror domain: \((error as NSError).domain)")
+                    // Re-throw so the original error
+                    // path runs
+                    throw error
+                }
             } else {
                 try await authService.signInWithGoogle(idToken: idToken, nonce: nonce)
             }
