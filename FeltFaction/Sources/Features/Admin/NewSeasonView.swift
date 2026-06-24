@@ -57,18 +57,14 @@ struct NewSeasonView: View {
     // should pre-fill with the current season's
     // value so consecutive seasons stay consistent
     // (or the admin can override).
-    @State private var startingChipAllocation: Int
-    init() {
-        // Try to read the active season's
-        // startingChipAllocation from AppState.
-        // AppState is an @Environment in the body,
-        // but we need the value at init time for
-        // the TextField default. Use a default of
-        // 1000 (the prior hardcoded value) as a
-        // fallback if AppState hasn't loaded yet.
-        let activeValue = AppState.shared?.activeSeason?.startingChipAllocation ?? 1000
-        _startingChipAllocation = State(initialValue: activeValue)
-    }
+    // 2026-06-24: default to 1000 (sensible
+    // fallback). The body's .onAppear hook
+    // syncs from appState.activeSeason
+    // when the view appears (AppState is
+    // @Environment-injected, not a singleton,
+    // so init() can't read it — the environment
+    // isn't available yet at init time).
+    @State private var startingChipAllocation: Int = 1000
     @State private var isSubmitting = false
     @State private var submitError: String?
 
