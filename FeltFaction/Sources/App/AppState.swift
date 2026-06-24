@@ -397,6 +397,18 @@ final class AppState {
             print("[AppState.rsvp] DIAG: param memberId = \(memberId)")
             print("[AppState.rsvp] DIAG: session vs memberId match = \(session.user.id == memberId)")
             print("[AppState.rsvp] DIAG: session.isExpired = \(session.isExpired)")
+            // 2026-06-24: print the actual JWT access
+            // token's sub claim (the first 50 chars
+            // for safety — don't print full tokens).
+            // auth.uid() in the RLS policy evaluates
+            // to the JWT's 'sub' claim. If this prints
+            // empty or doesn't match session.user.id,
+            // the SDK is sending an anon key for the
+            // request, which means the policy's
+            // 'TO authenticated' won't match and RLS
+            // fires.
+            let accessTokenPrefix = String(session.accessToken.prefix(50))
+            print("[AppState.rsvp] DIAG: accessToken prefix = \(accessTokenPrefix)")
             // 2026-06-24: use session.user.id (the Supabase
             // auth.users.id) as member_id for the INSERT.
             // The RLS policy checks `member_id =
@@ -411,6 +423,10 @@ final class AppState {
             // identities.identity_data->>'sub', or
             // add a Supabase auth UUID column to
             // members.)
+            // 2026-06-24 DIAG: print the EXACT member_id
+            // we're sending in the INSERT (to confirm
+            // my fix 3944ddf is actually being executed).
+            print("[AppState.rsvp] DIAG: INSERT member_id = \(session.user.id)")
             try await authService.client
                 .from("event_attendance")
                 .upsert(
@@ -422,6 +438,7 @@ final class AppState {
                     onConflict: "member_id,event_id"
                 )
                 .execute()
+            print("[AppState.rsvp] DIAG: INSERT succeeded")
         } catch {
             // 2026-06-24: enhanced error logging —
             // print the full error (including
