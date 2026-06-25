@@ -337,27 +337,19 @@ final class AppState {
     /// session status, set by the admin's live
     /// settlement flow.
     func rsvp(eventId: UUID, memberId: UUID, status: String = "confirmed") async {
-        // 2026-06-25 (Option B + Edge Function pivot, take 3):
-        // The direct upsert path fails because PostgREST
-        // isn't seeing the iOS JWT (per diag_full_jwt
-        // returning [:]). The migration's invariant is
-        // correct (members.id == auth.users.id == 9DB7D397-...)
-        // but auth.uid() returns NULL because the JWT
-        // isn't reaching PostgREST.
-        //
-        // The durable fix: route the rsvp through the
-        // rsvp-seat Edge Function, which uses the
-        // service role key (no JWT needed, no PostgREST
-        // auth parsing). The Edge Function validates
-        // the Apple identity token server-side and
-        // uses the service role to bypass RLS.
-        //
-        // The Edge Function is deployed (commit 073cd2f
-        // shipped the deploy, MVP Slice 2 reverted
-        // the call to direct upsert). This commit
-        // restores the Edge Function path.
-        guard let appleToken = storedAppleIDToken else {
-            print("[AppState.rsvp] failed: no stored Apple identity token. User needs to sign in with Apple first.")
+        // 2026-06-25 (take 5): per concepts/diag-full-jwt-empty-jwt-
+        // context-confirmed, the iOS SDK's persisted Supabase
+        // session has a valid JWT, but the Apple identity
+        // token (which `storedAppleIDToken` captures) is
+        // NOT persisted — only the Supabase tokens are.
+        // The fix: use the Supabase access token (read from
+        // the session) as the primary, drop the apple_token
+        // path entirely. The Edge Function accepts the
+        // access_token and decodes the sub claim to identify
+        // the member.
+        let accessToken = await fetchAccessToken()
+        guard let accessToken = accessToken else {
+            print("[AppState.rsvp] failed: no Supabase access token (user not signed in)")
             return
         }
 
@@ -371,24 +363,6 @@ final class AppState {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "Authorization")
         request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
-        // 2026-06-25 (take 4): use the Supabase access token
-        // instead of the Apple identity token. The Edge
-        // Function (per concepts/diag-full-jwt-empty-jwt-
-        // context-confirmed) accepts both, but the
-        // access_token is the right primitive here:
-        //   - It's persisted to Keychain (the iOS SDK
-        //     restores it on cold-start)
-        //   - Its sub claim == auth.users.id ==
-        //     members.id (per migration 0009's invariant)
-        //   - The Edge Function can decode it to identify
-        //     the member without re-validating an Apple
-        //     identity token (which the iOS app doesn't have
-        //     on cold-start)
-        let accessToken = await fetchAccessToken()
-        guard let accessToken = accessToken else {
-            print("[AppState.rsvp] failed: no Supabase access token (user not signed in)")
-            return
-        }
         let body: [String: String] = [
             "event_id": eventId.uuidString,
             "access_token": accessToken,
@@ -424,22 +398,7 @@ final class AppState {
         }
     }
 
-        /// Fetch the current Supabase access token from the session.
-    /// Returns nil if no session is active or the token is unavailable.
-    /// Used by the rsvp Edge Function to identify the caller
-    /// via the JWT's sub claim (which equals auth.users.id per
-    /// migration 0009's invariant).
-    private func fetchAccessToken() async -> String? {
-        do {
-            let session: Auth.Session = try await authService.client.auth.session
-            return session.accessToken
-        } catch {
-            print("[AppState.fetchAccessToken] failed: \(error)")
-            return nil
-        }
-    }
-
-    /// Cancel an RSVP. Deletes the `event_attendance` row
+        /// Cancel an RSVP. Deletes the `event_attendance` row
     /// for `(eventId, memberId)`. Idempotent: if no row
     /// exists, the delete is a no-op.
     func cancelRSVP(eventId: UUID, memberId: UUID) async {
