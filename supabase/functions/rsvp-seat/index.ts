@@ -208,63 +208,108 @@ serve(async (req: Request) => {
   }
 
   // Parse the request body
-  let body: { event_id?: string; apple_id_token?: string; status?: string };
+  // 2026-06-25 (take 4): dual-mode validation.
+  //   - If `apple_id_token` is provided, validate it server-side
+  //     (this is the original path, used for fresh sign-ins
+  //     where the iOS app has the Apple identity token in hand)
+  //   - If `access_token` is provided (a Supabase-issued JWT),
+  //     use it directly to identify the member via auth.uid()
+  //     (this is the new path for cold-starts where the iOS
+  //     app has a persisted Supabase session but no Apple
+  //     token — per concepts/diag-full-jwt-empty-jwt-context-
+  //     confirmed, the iOS SDK now produces a valid Supabase
+  //     session after the Sign in with Apple capability fix)
+  //   - One of the two is required
+  let body: {
+    event_id?: string;
+    apple_id_token?: string;
+    access_token?: string;
+    status?: string;
+  };
   try {
     body = await req.json();
   } catch (e) {
     return jsonResponse({ ok: false, error: "Invalid JSON body", code: "INVALID_BODY" }, 400);
   }
 
-  const { event_id, apple_id_token, status: rsvpStatus } = body;
+  const { event_id, apple_id_token, access_token, status: rsvpStatus } = body;
 
   if (!event_id) {
     return jsonResponse({ ok: false, error: "Missing event_id", code: "MISSING_EVENT_ID" }, 400);
   }
-  if (!apple_id_token) {
-    return jsonResponse({ ok: false, error: "Missing apple_id_token", code: "MISSING_APPLE_TOKEN" }, 400);
-  }
-
-  // Verify the Apple identity token
-  let applePayload: AppleJWTPayload;
-  try {
-    applePayload = await verifyAppleJWT(apple_id_token);
-  } catch (e) {
+  if (!apple_id_token && !access_token) {
     return jsonResponse(
-      { ok: false, error: `Apple token verification failed: ${(e as Error).message}`, code: "INVALID_APPLE_TOKEN" },
-      401
+      { ok: false, error: "Missing apple_id_token OR access_token", code: "MISSING_AUTH" },
+      400
     );
   }
 
-  const appleSubject = applePayload.sub;
   const status = rsvpStatus ?? "confirmed";
 
-  // Look up the members row by (oauth_provider, oauth_subject)
-  const { data: member, error: memberError } = await supabase
-    .from("members")
-    .select("id")
-    .eq("oauth_provider", "apple")
-    .eq("oauth_subject", appleSubject)
-    .maybeSingle();
-
-  if (memberError) {
-    return jsonResponse(
-      { ok: false, error: `Member lookup failed: ${memberError.message}`, code: "MEMBER_LOOKUP_FAILED" },
-      500
-    );
+  // Resolve the member_id
+  //   - If apple_id_token: validate the Apple JWT, look up
+  //     members by oauth_subject = apple_subject
+  //   - If access_token (Supabase JWT): use the JWT's auth.uid()
+  //     sub claim to identify the member directly (after the
+  //     durable-fix migration 0009, members.id == auth.users.id)
+  let memberId: string;
+  if (apple_id_token) {
+    let applePayload: AppleJWTPayload;
+    try {
+      applePayload = await verifyAppleJWT(apple_id_token);
+    } catch (e) {
+      return jsonResponse(
+        { ok: false, error: `Apple token verification failed: ${(e as Error).message}`, code: "INVALID_APPLE_TOKEN" },
+        401
+      );
+    }
+    const appleSubject = applePayload.sub;
+    const { data: member, error: memberError } = await supabase
+      .from("members")
+      .select("id")
+      .eq("oauth_provider", "apple")
+      .eq("oauth_subject", appleSubject)
+      .maybeSingle();
+    if (memberError) {
+      return jsonResponse(
+        { ok: false, error: `Member lookup failed: ${memberError.message}`, code: "MEMBER_LOOKUP_FAILED" },
+        500
+      );
+    }
+    if (!member) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: `No member row found for Apple subject: ${appleSubject}. The user needs to sign in with Apple at least once via the iOS app to create their member row.`,
+          code: "MEMBER_NOT_FOUND",
+        },
+        404
+      );
+    }
+    memberId = member.id;
+  } else {
+    // Supabase-issued access token. Decode the JWT to get the
+    // auth.uid() (the auth.users.id). The migration 0009's
+    // invariant ensures members.id == auth.users.id, so
+    // memberId == sub claim.
+    try {
+      const parts = access_token!.split(".");
+      if (parts.length !== 3) {
+        throw new Error("Invalid JWT: not 3 parts");
+      }
+      const payloadBytes = base64URLDecode(parts[1]);
+      const payload = JSON.parse(new TextDecoder().decode(payloadBytes));
+      if (!payload.sub) {
+        throw new Error("Invalid JWT: no sub claim");
+      }
+      memberId = payload.sub as string;
+    } catch (e) {
+      return jsonResponse(
+        { ok: false, error: `Access token validation failed: ${(e as Error).message}`, code: "INVALID_ACCESS_TOKEN" },
+        401
+      );
+    }
   }
-
-  if (!member) {
-    return jsonResponse(
-      {
-        ok: false,
-        error: `No member row found for Apple subject: ${appleSubject}. The user needs to sign in with Apple at least once via the iOS app to create their member row.`,
-        code: "MEMBER_NOT_FOUND",
-      },
-      404
-    );
-  }
-
-  const memberId = member.id;
 
   // Insert or update the event_attendance row (service role bypasses RLS)
   const { data: attendance, error: attendanceError } = await supabase
