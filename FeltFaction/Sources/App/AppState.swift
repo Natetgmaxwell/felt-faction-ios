@@ -336,6 +336,27 @@ final class AppState {
     /// valid RSVP statuses. 'checked_in' is the post-
     /// session status, set by the admin's live
     /// settlement flow.
+    /// Fetch the current Supabase access token (the JWT minted
+    /// at sign-in), refreshing the session first if it has
+    /// expired. Returns nil if there is no valid session — i.e.
+    /// the user is not signed in, or the refresh token is also
+    /// dead. Unlike the Apple identity token, the Supabase
+    /// session IS persisted by the SDK across cold starts, so
+    /// this works even when `storedAppleIDToken` is empty.
+    private func fetchAccessToken() async -> String? {
+        do {
+            var session = try await authService.client.auth.session
+            if session.isExpired {
+                _ = try await authService.client.auth.refreshSession()
+                session = try await authService.client.auth.session
+            }
+            return session.accessToken
+        } catch {
+            print("[AppState.fetchAccessToken] failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     func rsvp(eventId: UUID, memberId: UUID, status: String = "confirmed") async {
         // 2026-06-25 (take 5): per concepts/diag-full-jwt-empty-jwt-
         // context-confirmed, the iOS SDK's persisted Supabase
@@ -361,7 +382,12 @@ final class AppState {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "Authorization")
+        // The Functions gateway's verify_jwt requires a real
+        // `Authorization: Bearer <jwt>` — the raw anon key with no
+        // "Bearer " prefix is rejected with UNAUTHORIZED_INVALID_
+        // JWT_FORMAT. Use the user's access token as the Bearer
+        // (a valid project-signed JWT); apikey stays the anon key.
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
         let body: [String: String] = [
             "event_id": eventId.uuidString,
