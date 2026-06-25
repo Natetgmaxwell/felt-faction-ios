@@ -2238,3 +2238,81 @@ extension AppState: SignInManagerDelegate {
         }
     }
 }
+
+
+// =============================================================================
+// AppleSignInDelegate (MVP Slice 1)
+// =============================================================================
+//
+// Handles the Apple auth flow + calls
+// signInWithIdToken directly. Lighter-
+// weight than SignInManager for the
+// MVP path.
+
+@MainActor
+final class AppleSignInDelegate: NSObject,
+    ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding {
+    let rawNonce: String
+    weak var appState: AppState?
+
+    init(rawNonce: String, appState: AppState) {
+        self.rawNonce = rawNonce
+        self.appState = appState
+    }
+
+    func authorizationController(controller: ASAuthorizationController,
+                                 didCompleteWithAuthorization authorization: AS
+        .Authorization) {
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let identityTokenData = credential.identityToken,
+              let identityToken = String(data: identityTokenData, encoding: .utf8) else {
+            Task { @MainActor in
+                self.appState?.lastAuthError = "Apple credential missing identity token"
+            }
+            return
+        }
+
+        let subject = credential.user
+        let name = [credential.fullName?.givenName, credential.fullName?.familyName]
+            .compactMap { $0 }
+            .joined(separator: " ")
+        let email = credential.email
+
+        Task { @MainActor in
+            guard let appState = self.appState else { return }
+            appState.isSigningIn = true
+            defer { appState.isSigningIn = false }
+
+            do {
+                // Exchange the Apple identity token
+                // with Supabase. The Supabase SDK
+                // hashes the nonce server-side, so
+                // we pass the RAW nonce (not
+                // sha256).
+                try await appState.authService.signInWithApple(
+                    idToken: identityToken,
+                    nonce: self.rawNonce
+                )
+                appState.storedAppleIDToken = identityToken
+                try await appState.refreshAuth()
+            } catch {
+                appState.lastAuthError = error.localizedDescription
+            }
+        }
+    }
+
+    func authorizationController(controller: ASAuthorizationController,
+                                 didCompleteWithError error: Error) {
+        Task { @MainActor in
+            self.appState?.lastAuthError = error.localizedDescription
+        }
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes
+        let windowScene = scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene
+        let window = windowScene?.windows.first { $0.isKeyWindow } ?? windowScene?.windows.first
+        return window ?? ASPresentationAnchor()
+    }
+}
