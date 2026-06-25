@@ -337,55 +337,72 @@ final class AppState {
     /// session status, set by the admin's live
     /// settlement flow.
     func rsvp(eventId: UUID, memberId: UUID, status: String = "confirmed") async {
-        // 2026-06-24 (MVP Slice 2 — first principles):
-        // Direct upsert. The RLS policy added in
-        // migration 20260624_0005 lets authenticated
-        // users INSERT/UPDATE their own attendance
-        // rows. If sign-in works (Slice 1), this
-        // works.
-        do {
-            struct RSVPCreate: Codable {
-                let event_id: UUID
-                let member_id: UUID
-                let status: String
-            }
-            // memberId param is the Supabase
-            // auth.users.id (== session.user.id).
-            // This matches the RLS policy's
-            // `member_id = auth.uid()`.
-            // 2026-06-25 DIAG: surface the full JWT claims before
-            // the upsert so we can see what PostgREST is parsing.
-            // This is the disambiguator for the 3 plausible
-            // root causes of the rsvp RLS rejection:
-            //   1. JWT sub is the Apple subject (not auth.users.id)
-            //   2. JWT is malformed (missing claims)
-            //   3. PostgREST isn't seeing the JWT
-            do {
-                struct DiagResult: Decodable {
-                    let claims: [String: AnyJSON]?
-                }
-                let diag: DiagResult = try await authService.client
-                    .rpc("diag_full_jwt")
-                    .execute()
-                    .value
-                print("[AppState.rsvp DIAG] full_jwt = \(diag.claims ?? [:])")
-            } catch {
-                print("[AppState.rsvp DIAG] diag_full_jwt failed: \(error)")
-            }
+        // 2026-06-25 (Option B + Edge Function pivot, take 3):
+        // The direct upsert path fails because PostgREST
+        // isn't seeing the iOS JWT (per diag_full_jwt
+        // returning [:]). The migration's invariant is
+        // correct (members.id == auth.users.id == 9DB7D397-...)
+        // but auth.uid() returns NULL because the JWT
+        // isn't reaching PostgREST.
+        //
+        // The durable fix: route the rsvp through the
+        // rsvp-seat Edge Function, which uses the
+        // service role key (no JWT needed, no PostgREST
+        // auth parsing). The Edge Function validates
+        // the Apple identity token server-side and
+        // uses the service role to bypass RLS.
+        //
+        // The Edge Function is deployed (commit 073cd2f
+        // shipped the deploy, MVP Slice 2 reverted
+        // the call to direct upsert). This commit
+        // restores the Edge Function path.
+        guard let appleToken = storedAppleIDToken else {
+            print("[AppState.rsvp] failed: no stored Apple identity token. User needs to sign in with Apple first.")
+            return
+        }
 
-            try await authService.client
-                .from("event_attendance")
-                .upsert(
-                    RSVPCreate(
-                        event_id: eventId,
-                        member_id: memberId,
-                        status: status
-                    ),
-                    onConflict: "member_id,event_id"
-                )
-                .execute()
+        let supabaseURL = BuildConfig.supabaseURL
+        guard let url = URL(string: "\(supabaseURL)/functions/v1/rsvp-seat") else {
+            print("[AppState.rsvp] failed: invalid Edge Function URL")
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "Authorization")
+        request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        let body: [String: String] = [
+            "event_id": eventId.uuidString,
+            "apple_id_token": appleToken,
+            "status": status
+        ]
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {
-            print("[AppState.rsvp] failed: \(error.localizedDescription)")
+            print("[AppState.rsvp] failed: could not encode request body — \(error)")
+            return
+        }
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                print("[AppState.rsvp] failed: invalid HTTP response")
+                return
+            }
+            if httpResponse.statusCode != 200 {
+                let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
+                print("[AppState.rsvp] failed: HTTP \(httpResponse.statusCode) — \(bodyText)")
+                return
+            }
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let ok = json["ok"] as? Bool, ok {
+                print("[AppState.rsvp] succeeded via Edge Function")
+            } else {
+                let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
+                print("[AppState.rsvp] failed: Edge Function returned not-ok — \(bodyText)")
+            }
+        } catch {
+            print("[AppState.rsvp] failed: URLSession error — \(error)")
         }
     }
 
