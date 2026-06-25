@@ -353,6 +353,26 @@ final class AppState {
             // auth.users.id (== session.user.id).
             // This matches the RLS policy's
             // `member_id = auth.uid()`.
+            // 2026-06-25 DIAG: surface the full JWT claims before
+            // the upsert so we can see what PostgREST is parsing.
+            // This is the disambiguator for the 3 plausible
+            // root causes of the rsvp RLS rejection:
+            //   1. JWT sub is the Apple subject (not auth.users.id)
+            //   2. JWT is malformed (missing claims)
+            //   3. PostgREST isn't seeing the JWT
+            do {
+                struct DiagResult: Decodable {
+                    let claims: [String: AnyJSON]?
+                }
+                let diag: DiagResult = try await authService.client
+                    .rpc("diag_full_jwt")
+                    .execute()
+                    .value
+                print("[AppState.rsvp DIAG] full_jwt = \(diag.claims ?? [:])")
+            } catch {
+                print("[AppState.rsvp DIAG] diag_full_jwt failed: \(error)")
+            }
+
             try await authService.client
                 .from("event_attendance")
                 .upsert(
