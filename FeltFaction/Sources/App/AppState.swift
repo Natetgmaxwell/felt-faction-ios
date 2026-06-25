@@ -55,7 +55,7 @@ final class AppState {
     /// Function (which validates the Apple JWT
     /// server-side, bypassing Supabase RLS).
     /// Cleared on signOut.
-    private var storedAppleIDToken: String?
+    var storedAppleIDToken: String?  // internal: AppleSignInDelegate reads/writes
 
 
     /// The pending invite, set when a Universal Link / manual code
