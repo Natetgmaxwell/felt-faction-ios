@@ -1677,31 +1677,42 @@ final class AppState {
     /// Returns the newly-created Session on success.
     /// Throws on Supabase errors (RLS denial, missing
     /// column, etc).
-    func createEvent(date: Date, location: String?, capacity: Int) async throws -> Session {
-        struct EventCreate: Encodable {
-            let date: Date
-            let location: String?
-            let member_cap: Int?
-            let status: String
-            let season_id: UUID?
+    /// 2026-06-26 (notification system, Slice 4): route event
+    /// creation through the `create_event` RPC instead of a plain
+    /// `events` insert. The RPC (migration 20260622_0003) does two
+    /// things atomically:
+    ///   1. inserts the `events` row (status 'planned')
+    ///   2. inserts a `broadcasts` row (type 'event_created',
+    ///      template 'event_invitation', recipients = active
+    ///      non-admin members)
+    /// The broadcasts INSERT is what the `send-broadcast` Edge
+    /// Function fires on — so creating an event is what notifies
+    /// the members and prompts them to claim a seat. The old plain
+    /// insert never created a broadcast (no push) AND referenced
+    /// `season_id` / `member_cap` columns that don't exist on the
+    /// live `events` table (verified 2026-06-26), so it was broken.
+    ///
+    /// The RPC is admin-gated server-side (defense-in-depth): it
+    /// throws if `auth.uid()` isn't an `is_admin` member. Returns
+    /// the new event's id.
+    func createEvent(date: Date, location: String?, capacity: Int) async throws -> UUID {
+        struct CreateEventParams: Encodable {
+            let p_starts_at: Date
+            let p_location: String?
+            let p_member_cap: Int
+            // p_theme, p_felty_line, p_recipient_filter use the
+            // RPC's defaults (recipients = active non-admins).
         }
 
-        let create = EventCreate(
-            date: date,
-            location: location,
-            member_cap: capacity,
-            status: "planned",
-            season_id: activeSeason?.id
-        )
-
-        let created: Session = try await authService.client
-            .from("events")
-            .insert(create)
-            .select()
-            .single()
+        let eventId: UUID = try await authService.client
+            .rpc("create_event", params: CreateEventParams(
+                p_starts_at: date,
+                p_location: location,
+                p_member_cap: capacity
+            ))
             .execute()
             .value
-        return created
+        return eventId
     }
 
     /// Set the active season. Called by the Settings
