@@ -1,4 +1,5 @@
 import CoreHaptics
+import SwiftUI
 import UIKit
 
 /// `FeltHaptics` — The House's tactile vocabulary.
