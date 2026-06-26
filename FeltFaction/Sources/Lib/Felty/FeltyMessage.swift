@@ -195,6 +195,37 @@ extension FeltyMessage {
         return FeltyMessage(.noShowTax(amount: amount), personalizations: p)
     }
 
+    // MARK: - Denials (P2 Layer 2)
+    //
+    // Convenience builders for in-character refusals.
+    // The FeltyDenialBanner view picks the right one and
+    // pairs it with the correct haptic (most denials =
+    // `bust`; insufficient-funds = `loanWarning`, which
+    // routes forward to the Bank).
+
+    /// Insufficient working hand for an action. The copy
+    /// carries the loan offer inside the refusal itself
+    /// — the user reads the door that closed and the
+    /// door that opened in the same beat.
+    static func insufficientFunds(amountNeeded: Int, workingHand: Int) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("amount", "\(amountNeeded)")
+        return FeltyMessage(
+            .insufficientFunds(amountNeeded: amountNeeded, workingHand: workingHand),
+            personalizations: p
+        )
+    }
+
+    /// RSVP failed — table full / network error / season
+    /// closed / etc. A flat refusal. The reason is shown
+    /// in the copy for diagnostic clarity (the user
+    /// shouldn't be guessing why the RSVP didn't stick).
+    static func rsvpFailed(reason: String) -> FeltyMessage {
+        var p = FeltyPersonalizations()
+        p.set("reason", reason)
+        return FeltyMessage(.rsvpFailed(reason: reason), personalizations: p)
+    }
+
     /// Chip stack photo received, vision is processing.
     static func stackReceived() -> FeltyMessage {
         FeltyMessage(.stackReceived)

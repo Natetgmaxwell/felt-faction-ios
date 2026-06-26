@@ -69,6 +69,27 @@ enum FeltyTemplate {
     /// Cashout pending Connor's review.
     case cashoutPending
 
+    // MARK: - Denials (P2 Layer 2 — friction-as-character)
+    //
+    // In-character refusals for actions the House declines.
+    // Every denial is a House moment, never a sterile
+    // system alert. Most denials pair with a soft `bust`
+    // haptic; insufficient-funds is the special case that
+    // routes the user toward The Bank's offer and pairs
+    // with `loanWarning` instead.
+    //
+    // See `FeltyDenialBanner` for the view-level surface.
+
+    /// Member attempted an action that costs more than
+    /// their working hand (e.g. trying to play without
+    /// buying in, an over-large rebuy). The Bank offers
+    /// credit — the forward path is a loan, not a denial.
+    case insufficientFunds(amountNeeded: Int, workingHand: Int)
+
+    /// RSVP attempt failed (table not found, network error,
+    /// season inactive, etc.). A flat refusal with wry copy.
+    case rsvpFailed(reason: String)
+
     /// Member disputes their calculated value.
     case settlementDispute
 
@@ -164,6 +185,21 @@ enum FeltyTemplate {
 
         case .noShowTax:
             return "No-show tax applied. -{amount}. The Bank notes the absence."
+
+        // MARK: - Denials (P2 Layer 2)
+        //
+        // The plan: "Insufficient funds → 'The table
+        // doesn't extend courtesy. The Bank does — at a
+        // price.' + `loanWarning`." The copy carries the
+        // forward path (the loan offer) inside the
+        // refusal itself — the user reads the door that
+        // closed and the door that opened in the same
+        // sentence.
+        case .insufficientFunds(let amountNeeded, _):
+            return "The table doesn't extend courtesy. The Bank does — at a price. {amount} more, sign in blood."
+
+        case .rsvpFailed:
+            return "RSVP declined. {reason}. The House won't be moved."
 
         case .stackReceived:
             return "Stack received. The House is counting. Stand by."

@@ -72,7 +72,12 @@ final class StandingsViewModel {
     var awardHistory: [PermanentAward] = []
 
     // MARK: - UI state
-
+    // P2 Beat 6 (MICRO_INTERACTIONS.md): the current
+    // member's active loan (if any). Surfaced on the
+    // Standings screen via `PhoenixDistanceRing` — the
+    // "X until Phoenix" retention hook the plan calls
+    // out. nil when the member has no open loan.
+    var activeLoan: Loan?
     var isLoading: Bool = false
     var lastError: String?
 
@@ -229,6 +234,16 @@ final class StandingsViewModel {
                     phoenixProjected: phoenixProjected,
                     veteranProjected: veteranProjected
                 )
+            }
+
+            // 7. (P2 Beat 6) Load the current member's active
+            // loan (if any) for the PhoenixDistanceRing
+            // display. Only meaningful when there's a
+            // currentMember; nil when they have no open
+            // loan. Errors are best-effort — a failed
+            // load just means the ring doesn't render.
+            if let member = member {
+                self.activeLoan = await loadActiveLoan(memberId: member.id)
             }
         } catch {
             self.lastError = error.localizedDescription
@@ -586,6 +601,62 @@ final class StandingsViewModel {
             ))
         }
         return result
+    }
+
+    /// P2 Beat 6: load the current member's *active* (not
+    /// paid off) loan, if any. Returns nil when the member
+    /// has no open loan — the PhoenixDistanceRing only renders
+    /// when there's something to show. The query is a
+    /// simple `loans` row lookup with `member_id = X AND
+    /// is_paid_off = false`. Errors are swallowed (best-effort
+    /// load); the ring gracefully hides on failure.
+    private func loadActiveLoan(memberId: UUID) async -> Loan? {
+        do {
+            struct ActiveLoanRow: Codable {
+                let id: UUID
+                let member_id: UUID
+                let event_id: UUID
+                let season_id: UUID
+                let principal: Int
+                let interest_rate: Double
+                let accrued_interest: Int
+                let amount_repaid: Int
+                let outstanding_balance: Int?
+                let is_paid_off: Bool
+                let taken_at: Date
+                let paid_off_at: Date?
+                let created_at: Date?
+                let updated_at: Date?
+            }
+            let rows: [ActiveLoanRow] = try await supabase
+                .from("loans")
+                .select("id, member_id, event_id, season_id, principal, interest_rate, accrued_interest, amount_repaid, outstanding_balance, is_paid_off, taken_at, paid_off_at, created_at, updated_at")
+                .eq("member_id", value: memberId.uuidString)
+                .eq("is_paid_off", value: "false")
+                .limit(1)
+                .execute()
+                .value
+            guard let row = rows.first else { return nil }
+            return Loan(
+                id: row.id,
+                memberId: row.member_id,
+                eventId: row.event_id,
+                seasonId: row.season_id,
+                principal: row.principal,
+                interestRate: row.interest_rate,
+                accruedInterest: row.accrued_interest,
+                amountRepaid: row.amount_repaid,
+                outstandingBalance: row.outstanding_balance,
+                isPaidOff: row.is_paid_off,
+                takenAt: row.taken_at,
+                paidOffAt: row.paid_off_at,
+                createdAt: row.created_at,
+                updatedAt: row.updated_at
+            )
+        } catch {
+            print("[StandingsViewModel.loadActiveLoan] failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 }
 

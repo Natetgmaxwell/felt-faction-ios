@@ -25,6 +25,7 @@ struct StandingsView: View {
         NavigationStack {
             List {
                 yourStandingSection
+                phoenixArcSection
                 leaderboardSection
                 frontRunnersSection
                 hallOfFameSection
@@ -99,6 +100,23 @@ struct StandingsView: View {
             }
         } header: {
             Text("Your standing")
+        }
+    }
+
+    // P2 Beat 6 (MICRO_INTERACTIONS.md): the Phoenix arc.
+    // Renders `PhoenixDistanceRing` for the current member
+    // when they have an open loan. The section hides entirely
+    // when there's no active loan — the ring only appears when
+    // there's a redemption distance to track.
+    @ViewBuilder
+    private var phoenixArcSection: some View {
+        if let loan = viewModel.activeLoan {
+            Section {
+                PhoenixDistanceRing(
+                    loan: loan,
+                    memberNetWorth: member.netWorth ?? 0
+                )
+            }
         }
     }
 

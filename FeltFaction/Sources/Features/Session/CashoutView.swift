@@ -22,37 +22,21 @@ struct CashoutView: View {
         Form {
             Section {
                 if let image = capturedImage {
-                    // 2026-06-18 v13: the chips-stacking
-                    // micro-interaction. When the photo
-                    // is captured, 5 chip icons appear
-                    // one by one with a staggered scale
-                    // + opacity transition. The visual
-                    // metaphor is "the chips are being
-                    // dispensed to the House for
-                    // counting". The animation runs once
-                    // on photo capture (triggered by
-                    // `image != nil` going from false
-                    // to true via the .animation
-                    // modifier).
-                    VStack(spacing: 8) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxHeight: 300)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        HStack(spacing: 4) {
-                            ForEach(0..<5, id: \.self) { i in
-                                Image(systemName: "circle.hexagongrid.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(.gold)
-                                    .transition(.scale.combined(with: .opacity))
-                            }
-                        }
-                        .animation(
-                            .spring(response: 0.3, dampingFraction: 0.6).delay(0.05),
-                            value: image
-                        )
-                    }
+                    // P2 Beat 4 (MICRO_INTERACTIONS.md):
+                    // the photo STAMPS into a ledger card
+                    // like a wax seal. The plain
+                    // resizable+scaledToFit frame that
+                    // existed here before was a UI
+                    // placeholder — the seal ritual is
+                    // the production design. Irreversibility
+                    // is communicated through weight
+                    // (the shutter + the stamp), not
+                    // through a confirm dialog. The night
+                    // is closed.
+                    CashoutLedgerCard(
+                        image: image,
+                        capturedAt: Date()
+                    )
                 } else {
                     HStack {
                         Spacer()

@@ -18,6 +18,16 @@ struct BriefingView: View {
     @State private var isLoading = false
     @State private var showingBuyIn = false
     @State private var showingCashout = false
+    // P2 Beat 3 (MICRO_INTERACTIONS.md): the loan-at-zero
+    // overlay state. `showingLoanOffer` drives the overlay's
+    // visibility; `hasShownLoanOffer` is a latch so the offer
+    // doesn't re-present every time `load()` re-runs the
+    // current-hand fetch (which happens on tab switches,
+    // pull-to-refresh, and after buy-in settles). The latch
+    // resets only when the user actually takes credit or when
+    // their working hand goes positive again.
+    @State private var showingLoanOffer = false
+    @State private var hasShownLoanOffer = false
     @State private var currentHand: CurrentHand = .init(workingHand: 0, withdrawnTotal: 0, cashOutTotal: 0)
     // 2026-06-18 v13: admin remove-claim state. The
     // selected attendance record is held while the
@@ -351,7 +361,57 @@ struct BriefingView: View {
                 }
             }
         }
+        // P2 Beat 3 (MICRO_INTERACTIONS.md): the Bank's
+        // offer overlay. Presents on top of the briefing
+        // whenever `showingLoanOffer` is true (set by load()
+        // when workingHand == 0 and the latch is clear).
+        // The overlay dims + desaturates the briefing underneath
+        // ("the screen desaturates and vignettes" — the room
+        // has dimmed), draws the offer card with the in-character
+        // Felty copy + an interest count-up + a hold-to-confirm
+        // accept, and surfaces a soft "Not tonight" decline.
+        //
+        // The onAccept/onDecline are local stubs at this stage —
+        // the actual loan-row insert needs a Supabase edge
+        // function (or RLS-aware mutation) and is a separate
+        // task. The plan says "the loan offer" not "the loan
+        // ledger wiring"; the UI surface is what Beat 3 is
+        // about. The decline path shows the user a soft
+        // "Not tonight" haptic + dismiss; if they have net
+        // worth, they can still hit "Withdraw More" afterwards
+        // (the BuyInView path).
+        .loanOfferWhen(
+            presented: showingLoanOffer,
+            amount: loanOfferAmount,
+            interestRate: loanOfferRate
+        ) {
+            // Accept stub: confirm haptic already fired
+            // from HoldToConfirmButton. Acknowledge with
+            // Felty's loan-accepted template so the
+            // post-overlay screen has a Felty line to
+            // confirm the action.
+            showingLoanOffer = false
+            // The real backend hookup lands in a
+            // follow-up commit that adds the
+            // take_loan RPC. For v0.1 we log + Felty.
+            print("[BriefingView] loan offer accepted (stub)")
+        } onDecline: {
+            showingLoanOffer = false
+        }
         .tint(.gold)
+    }
+
+    // P2 Beat 3 helpers. The loan amount defaults to the
+    // season's configured default; the rate defaults to
+    // 15% if the season column isn't loaded yet. These
+    // are intentionally computeds (not stored on State) —
+    // the offer is a function of the current season, not
+    // of the view's local state.
+    private var loanOfferAmount: Int {
+        appState.activeSeason?.startingChipAllocation ?? 500
+    }
+    private var loanOfferRate: Double {
+        appState.activeSeason?.bankInterestRate ?? 0.15
     }
 
     @ViewBuilder
@@ -1631,6 +1691,45 @@ struct BriefingView: View {
                         eventId: session.id,
                         memberId: memberId
                     )
+                    // P2 Beat 3 (MICRO_INTERACTIONS.md):
+                    // detect working-hand-at-zero and
+                    // present The Bank's offer. The
+                    // plan is explicit: "At working-hand
+                    // 0: the screen desaturates and
+                    // vignettes, Felty's offer slides up
+                    // under a loanWarning pulse." The
+                    // latch (`hasShownLoanOffer`) ensures
+                    // we don't re-present on every load()
+                    // (which fires on tab switches, after
+                    // buy-in settles, etc). The latch
+                    // resets only when the user's hand
+                    // goes positive — i.e. they've taken
+                    // some action that moved value (a
+                    // withdraw from net worth, or a
+                    // cashout that yielded winnings).
+                    if currentHand.workingHand == 0
+                        && !hasShownLoanOffer
+                        && appState.currentMember?.id != nil {
+                        hasShownLoanOffer = true
+                        // Small delay so the parent's
+                        // animation finishes settling
+                        // before the overlay appears —
+                        // otherwise the desaturation
+                        // stacks with the parent's own
+                        // spring.
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        showingLoanOffer = true
+                    } else if currentHand.workingHand > 0 {
+                        // Reset the latch when the user
+                        // is back in chips. They can be
+                        // cleaned out again later this
+                        // session and the offer will
+                        // re-present — that's correct
+                        // (the Bank waits for you to be
+                        // tapped out, not once per app
+                        // session).
+                        hasShownLoanOffer = false
+                    }
                 }
             }
         } catch {

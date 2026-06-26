@@ -10,8 +10,11 @@
 		07E11BF3427825A4415B2086 /* BriefingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C92F26C99C47D86F0423CF4 /* BriefingView.swift */; };
 		0E9F387F3232D014FE30FB29 /* AdminInviteViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B4FA14BD7A589D8A1CB186C /* AdminInviteViewModel.swift */; };
 		1191C94C0850BB0BECA6D300 /* ArchiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 596E673A06FE7A64AED9EC53 /* ArchiveView.swift */; };
+		18C7864EB2D6A9ED7BC2E2F8 /* LoanOfferOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A630728D3F7FE88B8417ED5 /* LoanOfferOverlay.swift */; };
 		199158CF7272D8B56C0AECD0 /* FeltFactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7AE937594623D81C610071C /* FeltFactionTests.swift */; };
 		270FB7041994647B2A02FC1B /* SupabaseClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C342E4A85BC503ECBE4EA02 /* SupabaseClient.swift */; };
+		2722E84FEDABE992078891AF /* PhoenixDistanceRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04B5A9D173E4FF2A0192E96 /* PhoenixDistanceRing.swift */; };
+		2816C1B7F672AA67F59E1870 /* CashoutLedgerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 325898CC346E33FBE7AC9482 /* CashoutLedgerCard.swift */; };
 		29C140EA2EDEF40DC5B6B0D9 /* PastSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EACCEA7A57D5D45203AFE4E /* PastSession.swift */; };
 		3211BC030CBD78065ECB8612 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1A476B7D7B4DE918CFC90F /* SettingsView.swift */; };
 		3C6630E7FCC129B76C396F1B /* AdminService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90F29F37D659BFB90508567F /* AdminService.swift */; };
@@ -29,11 +32,13 @@
 		7E807F799906408ECCBF434F /* FeltyMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F251C09C8EC273F69F8057E /* FeltyMessage.swift */; };
 		82399E379848F057F4D9B82D /* InvitationURLParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5DE0475D303E1FABEC660BE /* InvitationURLParserTests.swift */; };
 		8D7AC8086D2212AD6EF231B0 /* Broadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = D56F61095460B1E67528BB6B /* Broadcast.swift */; };
+		8DF8C8C245ED2ABD01F9BEAB /* FeltyDenialBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC9F11AF5888507A4D12A29 /* FeltyDenialBanner.swift */; };
 		9028DC8D9216F9DA14E197D2 /* NewSeasonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D69655E89284CFD26D88C9E /* NewSeasonView.swift */; };
 		92DAE7DD20753CD84045512F /* StandingsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D184CBCBF3A9D0C0399EB335 /* StandingsViewModel.swift */; };
 		9905C7B643C6A3B81547AD83 /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1F7ABA6D27D03BE49D873C /* SessionViewModel.swift */; };
 		9980E08C8D40A6E7DFA33E4A /* AuthServicePayloadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D55EC4B4A08423FF9F6795C /* AuthServicePayloadTests.swift */; };
 		9DCAC4A85580D26F29C2F384 /* FeltyTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1464CEF7249B0CFDB6946B2 /* FeltyTemplate.swift */; };
+		A0235FBEC17FE7E2BE860215 /* HoldToConfirmButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = C96E34D4D58A11DE6B5DE8DD /* HoldToConfirmButton.swift */; };
 		A0EAC0BFD0F6FA25BF8BA626 /* StackSubmissionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6627F179FE5900C60553C51E /* StackSubmissionService.swift */; };
 		A5E880330EBCD7CF85EA8BE3 /* Supabase.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 65B5C8BF31841C3887B495BC /* Supabase.xcconfig */; };
 		AA8CB42F4FDD141B1B325485 /* BuyInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6CB2BB33F6A8EA2AB39A7EC /* BuyInView.swift */; };
@@ -75,9 +80,11 @@
 		131970CAACE7B63662F0C212 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		19A53A1D86FDA8A0D640BD29 /* Season.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Season.swift; sourceTree = "<group>"; };
 		1C92F26C99C47D86F0423CF4 /* BriefingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefingView.swift; sourceTree = "<group>"; };
+		325898CC346E33FBE7AC9482 /* CashoutLedgerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashoutLedgerCard.swift; sourceTree = "<group>"; };
 		3EACCEA7A57D5D45203AFE4E /* PastSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PastSession.swift; sourceTree = "<group>"; };
 		3FD0D316C12B23C6A06A3B5E /* CurrentHand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentHand.swift; sourceTree = "<group>"; };
 		430A0F2EA99740CAC8CFC717 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		4A630728D3F7FE88B8417ED5 /* LoanOfferOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoanOfferOverlay.swift; sourceTree = "<group>"; };
 		4AF73DB74B2DC56A8CAA967A /* InvitationGateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationGateView.swift; sourceTree = "<group>"; };
 		4B1958462C855193962D5581 /* FeltyMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyMessageTests.swift; sourceTree = "<group>"; };
 		4F7D07BAF6B0E5B221F804C4 /* FeltFactionTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FeltFactionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -98,6 +105,7 @@
 		942DA6EC7E36CBB6546BA814 /* CashoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashoutView.swift; sourceTree = "<group>"; };
 		9BC49466E9BB9B97F088BC76 /* FeltFaction.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FeltFaction.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		9F251C09C8EC273F69F8057E /* FeltyMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyMessage.swift; sourceTree = "<group>"; };
+		A04B5A9D173E4FF2A0192E96 /* PhoenixDistanceRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoenixDistanceRing.swift; sourceTree = "<group>"; };
 		A1464CEF7249B0CFDB6946B2 /* FeltyTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyTemplate.swift; sourceTree = "<group>"; };
 		A5DE0475D303E1FABEC660BE /* InvitationURLParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationURLParserTests.swift; sourceTree = "<group>"; };
 		B613C358D1FE4347B6CE6659 /* Member.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Member.swift; sourceTree = "<group>"; };
@@ -105,10 +113,12 @@
 		C6CB2BB33F6A8EA2AB39A7EC /* BuyInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuyInView.swift; sourceTree = "<group>"; };
 		C7AE937594623D81C610071C /* FeltFactionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltFactionTests.swift; sourceTree = "<group>"; };
 		C8A765735B6CB1822BAFBAE2 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		C96E34D4D58A11DE6B5DE8DD /* HoldToConfirmButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoldToConfirmButton.swift; sourceTree = "<group>"; };
 		CD4261C8A5E26E79D34ECA69 /* LiveSettlementBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSettlementBoard.swift; sourceTree = "<group>"; };
 		D184CBCBF3A9D0C0399EB335 /* StandingsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandingsViewModel.swift; sourceTree = "<group>"; };
 		D56F61095460B1E67528BB6B /* Broadcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Broadcast.swift; sourceTree = "<group>"; };
 		DED75D71083CE8FB963A1572 /* FeltHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltHaptics.swift; sourceTree = "<group>"; };
+		DFC9F11AF5888507A4D12A29 /* FeltyDenialBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltyDenialBanner.swift; sourceTree = "<group>"; };
 		E2887E14DDB62928CC3BA5C9 /* FeltMotionHapticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeltMotionHapticsTests.swift; sourceTree = "<group>"; };
 		E35F58269FB50A99E9D3B43A /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
 		E513CB17CCF10AD6E499CFD0 /* PermanentAward.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermanentAward.swift; sourceTree = "<group>"; };
@@ -155,8 +165,11 @@
 			isa = PBXGroup;
 			children = (
 				C6CB2BB33F6A8EA2AB39A7EC /* BuyInView.swift */,
+				325898CC346E33FBE7AC9482 /* CashoutLedgerCard.swift */,
 				942DA6EC7E36CBB6546BA814 /* CashoutView.swift */,
+				C96E34D4D58A11DE6B5DE8DD /* HoldToConfirmButton.swift */,
 				CD4261C8A5E26E79D34ECA69 /* LiveSettlementBoard.swift */,
+				4A630728D3F7FE88B8417ED5 /* LoanOfferOverlay.swift */,
 				EC1F7ABA6D27D03BE49D873C /* SessionViewModel.swift */,
 			);
 			path = Session;
@@ -182,6 +195,7 @@
 		41901B2A9F240B5018B81BE0 /* Standings */ = {
 			isa = PBXGroup;
 			children = (
+				A04B5A9D173E4FF2A0192E96 /* PhoenixDistanceRing.swift */,
 				883A9BC86C54E198130153B6 /* StandingsView.swift */,
 				D184CBCBF3A9D0C0399EB335 /* StandingsViewModel.swift */,
 			);
@@ -240,6 +254,7 @@
 				311085B7F7D0862E7A37BF83 /* Archive */,
 				D9E7E425073156EB64F7D419 /* Auth */,
 				9660E63607A115A3ADAF29A7 /* Briefing */,
+				D40FEA167BD66B206187C552 /* Common */,
 				0D086227C0EA75E53BA35696 /* Session */,
 				D668D97DBE5E38C769105CEE /* Settings */,
 				41901B2A9F240B5018B81BE0 /* Standings */,
@@ -306,6 +321,14 @@
 				0C342E4A85BC503ECBE4EA02 /* SupabaseClient.swift */,
 			);
 			path = Supabase;
+			sourceTree = "<group>";
+		};
+		D40FEA167BD66B206187C552 /* Common */ = {
+			isa = PBXGroup;
+			children = (
+				DFC9F11AF5888507A4D12A29 /* FeltyDenialBanner.swift */,
+			);
+			path = Common;
 			sourceTree = "<group>";
 		};
 		D668D97DBE5E38C769105CEE /* Settings */ = {
@@ -492,6 +515,7 @@
 				07E11BF3427825A4415B2086 /* BriefingView.swift in Sources */,
 				8D7AC8086D2212AD6EF231B0 /* Broadcast.swift in Sources */,
 				AA8CB42F4FDD141B1B325485 /* BuyInView.swift in Sources */,
+				2816C1B7F672AA67F59E1870 /* CashoutLedgerCard.swift in Sources */,
 				484B7304EAA92BD9FCE394BF /* CashoutView.swift in Sources */,
 				B9FA24687651419336CC601B /* ChipDenomination.swift in Sources */,
 				C6507B7F6A0A868BBE553C0E /* CreateSessionView.swift in Sources */,
@@ -499,18 +523,22 @@
 				ACD508423F919B4089522A18 /* FeltFactionApp.swift in Sources */,
 				EBFD6808415DAC0744A7CEF0 /* FeltHaptics.swift in Sources */,
 				B55585E0C113AB903920A1E0 /* FeltMotion.swift in Sources */,
+				8DF8C8C245ED2ABD01F9BEAB /* FeltyDenialBanner.swift in Sources */,
 				7E807F799906408ECCBF434F /* FeltyMessage.swift in Sources */,
 				9DCAC4A85580D26F29C2F384 /* FeltyTemplate.swift in Sources */,
 				7653B6635CCA917CC45D6CC9 /* FeltyVoice.swift in Sources */,
 				61B5C70086742211DF86F197 /* GenerateInviteView.swift in Sources */,
+				A0235FBEC17FE7E2BE860215 /* HoldToConfirmButton.swift in Sources */,
 				FE4C74D9EEF733A558F96080 /* InvitationGateView.swift in Sources */,
 				64FFC41C2D4A1D181596DD1D /* InvitationURLParser.swift in Sources */,
 				6082E3C556CB0B5D10DDCD64 /* LiveSettlementBoard.swift in Sources */,
+				18C7864EB2D6A9ED7BC2E2F8 /* LoanOfferOverlay.swift in Sources */,
 				F860A0431FF74F8041D991C2 /* MainTabView.swift in Sources */,
 				CB8D2CF0F0A37F0C64001099 /* Member.swift in Sources */,
 				9028DC8D9216F9DA14E197D2 /* NewSeasonView.swift in Sources */,
 				29C140EA2EDEF40DC5B6B0D9 /* PastSession.swift in Sources */,
 				4C7B90D8E92D75C9886A647C /* PermanentAward.swift in Sources */,
+				2722E84FEDABE992078891AF /* PhoenixDistanceRing.swift in Sources */,
 				3D0F0A9E60A143093F8C6EAF /* PushNotificationManager.swift in Sources */,
 				B82744552D7DCA8CE5B9F3F1 /* RootView.swift in Sources */,
 				686040F47CEFD6FC53F0E5E9 /* Season.swift in Sources */,

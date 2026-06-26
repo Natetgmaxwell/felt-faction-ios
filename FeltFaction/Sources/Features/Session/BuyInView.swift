@@ -206,11 +206,27 @@ struct BuyInView: View {
             Text("Deducted from net worth, added to your working hand. You can withdraw more anytime during the session.")
         }
 
+        // P2 Layer 2 (MICRO_INTERACTIONS.md): the error
+        // surface is now a `FeltyDenialBanner` instead of
+        // a sterile `Text(error).foregroundStyle(.red)`
+        // line. Every refusal is a House moment, never a
+        // system alert. The banner fires the appropriate
+        // haptic (`bust` for refusals, `loanWarning` for
+        // insufficient-funds if the error carries enough
+        // context to detect it — for v0.1 we route
+        // through `FeltyDenialBanner.rsvpFailed` for the
+        // generic case, since the buy-in flow surfaces
+        // raw error strings from the server; the
+        // insufficient-funds detection lives in
+        // `SessionViewModel.buyIn` and would set a
+        // structured error type in a future commit).
         if let error = viewModel.lastError {
             Section {
-                Text(error)
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                FeltyDenialBanner(
+                    message: error,
+                    kind: .refusal,
+                    onDismiss: nil
+                )
             }
         }
 
