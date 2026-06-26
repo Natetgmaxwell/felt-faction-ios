@@ -148,14 +148,31 @@ struct BuyInView: View {
             HStack {
                 Text("Net worth")
                 Spacer()
+                // Per MICRO_INTERACTIONS.md Layer 0 +
+                // P1 Beat 2: "the money must visibly
+                // leave one bucket and land in another."
+                // The numericText transition gives the
+                // counter a roll; the chipSettle spring
+                // makes the roll tight and gold-weighted
+                // (Layer 0 codified house spring).
                 Text("\(viewModel.member?.netWorth ?? 0) CC")
                     .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(FeltMotion.chipSettle, value: viewModel.member?.netWorth)
             }
             HStack {
                 Text("Working hand")
                 Spacer()
+                // Same treatment for the destination
+                // bucket. After buy-in, workingHand
+                // jumps up while netWorth drops; both
+                // counters roll over chipSettle so the
+                // eye reads the transfer as a single
+                // motion, not two unrelated edits.
                 Text("\(viewModel.workingHand) CC")
                     .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(FeltMotion.chipSettle, value: viewModel.workingHand)
             }
         } header: {
             Text("Your balance")
@@ -172,6 +189,17 @@ struct BuyInView: View {
                 Text("CC").foregroundStyle(.secondary)
             }
             Stepper("Quick: 500", value: $amount, in: 0...Double(viewModel.member?.netWorth ?? 0), step: 100)
+                // P1 Beat 2: each step on the dial
+                // fires a `tick` — the "chips
+                // visually stack as the amount is
+                // dialed" beat. The selection-style
+                // haptic is intentionally subtle so
+                // 50 quick-step presses don't fatigue
+                // the wrist; the user should hear
+                // the dial, not fight it.
+                .onChange(of: amount) { _, _ in
+                    FeltHaptics.shared.play(.tick)
+                }
         } header: {
             Text("Amount")
         } footer: {
@@ -189,16 +217,16 @@ struct BuyInView: View {
         Section {
             Button {
                 Task {
-                    // The .heavy haptic burst on
-                    // confirm. The tactile signal
-                    // that "the chips are dispensed"
-                    // (the user's v12 design:
-                    // "so the chips can be
-                    // dispensed to the users. add
-                    // playful and encouraging
-                    // animations to the
-                    // withdraw/buyin process").
-                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                    // P1 Beat 2: `cashConfirm` on confirm
+                    // — the heavy, clean thunk that says
+                    // "value is about to land." This is
+                    // the moment the user has committed;
+                    // the haptic carries the same weight
+                    // as the rest of the buy-in animation
+                    // (the parent briefing's 5-chip
+                    // dispensing sequence + the two
+                    // counter rolls above).
+                    FeltHaptics.shared.play(.cashConfirm)
                     await viewModel.buyIn(amount: Int(amount))
                     if viewModel.lastError == nil {
                         // 2026-06-18 v12: trigger the

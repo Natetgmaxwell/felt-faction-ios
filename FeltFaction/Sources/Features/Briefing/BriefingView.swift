@@ -734,8 +734,15 @@ struct BriefingView: View {
                     Text("\(confirmedCount) of \(maxAttendees) seats claimed")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.gold)
+                        // The "X of 12" counter rolls on every
+                        // claim. Routed through the house spring
+                        // (MICRO_INTERACTIONS.md Layer 0) so this
+                        // counter, the chair-fill spring, and the
+                        // buy-in/settlement animations all share
+                        // the same curve. v0.1: was `.spring
+                        // (duration: 0.4)` — same shape, codified.
                         .contentTransition(.numericText())
-                        .animation(.spring(duration: 0.4), value: confirmedCount)
+                        .animation(FeltMotion.chipSettle, value: confirmedCount)
                 }
                 // 2026-06-21 v15: add padding on top of
                 // the hero + chairs. The user said:
@@ -830,7 +837,11 @@ struct BriefingView: View {
                                         .foregroundStyle(index < chairMembers.count ? Color.gold : Color.gray.opacity(0.35))
                                         .scaleEffect(index < chairMembers.count ? 1.0 : 0.95)
                                         .frame(maxWidth: .infinity)
-                                        .animation(.spring(response: 0.4, dampingFraction: 0.6), value: confirmedCount)
+                                        // Codified house spring (Layer 0). v0.1:
+                                        // was `.spring(response: 0.4, dampingFraction:
+                                        // 0.6)` — same shape, now consistent with
+                                        // every other "value landed" beat in the app.
+                                        .animation(FeltMotion.chipSettle, value: confirmedCount)
                                     if index < chairMembers.count {
                                         let fullName = chairMembers[index].name
                                         let firstName = fullName.components(separatedBy: " ").first ?? fullName
@@ -917,7 +928,7 @@ struct BriefingView: View {
                         title: "Release Your Seat",
                         systemImage: "xmark.circle.fill",
                         tint: .gray,
-                        hapticStyle: .light,
+                        hapticPattern: .tick,
                         role: .destructive
                     ) {
                         Task {
@@ -933,7 +944,7 @@ struct BriefingView: View {
                         title: "Leave the Waitlist",
                         systemImage: "hourglass",
                         tint: .gray,
-                        hapticStyle: .light,
+                        hapticPattern: .tick,
                         role: .destructive
                     ) {
                         Task {
@@ -955,7 +966,7 @@ struct BriefingView: View {
                         title: "Join the Waitlist",
                         systemImage: "hourglass.bottomhalf.filled",
                         tint: .orange,
-                        hapticStyle: .medium,
+                        hapticPattern: .chipStack,
                         role: nil
                     ) {
                         Task {
@@ -970,14 +981,19 @@ struct BriefingView: View {
                 } else {
                     // The primary claim action. The
                     // button is tinted-gold, large, and
-                    // gets a .medium haptic on tap. The
-                    // haptic is the "satisfied" feedback
-                    // the user asked for.
+                    // gets a `chipStack` haptic on tap —
+                    // the rising-burst beat that says "I
+                    // am in the room." The haptic is the
+                    // "satisfied" feedback the user asked
+                    // for, and the pattern (not just an
+                    // intensity) makes the seat-claim beat
+                    // distinct from the looser neutral
+                    // taps elsewhere in the app.
                     claimButton(
                         title: "Claim Your Seat",
                         systemImage: "checkmark.circle.fill",
                         tint: .gold,
-                        hapticStyle: .medium,
+                        hapticPattern: .chipStack,
                         role: nil
                     ) {
                         Task {
@@ -1019,12 +1035,20 @@ struct BriefingView: View {
     /// the action. The haptic gives tactile feedback
     /// for the press (the "satisfied" micro-interaction
     /// the user asked for).
+    ///
+    /// `hapticPattern` routes through `FeltHaptics`'s
+    /// named vocabulary (see `MICRO_INTERACTIONS.md`
+    /// Layer 0) rather than raw `UIImpactFeedbackGenerator`
+    /// so every CTA in the app speaks the same tactile
+    /// language. Seat claim → `chipStack` (the "I am
+    /// in the room" beat); undo/leave → `tick` (light,
+    /// neutral).
     @ViewBuilder
     private func claimButton(
         title: String,
         systemImage: String,
         tint: Color,
-        hapticStyle: UIImpactFeedbackGenerator.FeedbackStyle,
+        hapticPattern: FeltHaptics.Pattern,
         role: ButtonRole?,
         action: @escaping () -> Void
     ) -> some View {
@@ -1036,10 +1060,13 @@ struct BriefingView: View {
         // high-stakes action (claiming a seat).
         Button(role: role, action: {
             // Haptic feedback — the "satisfied" tactile
-            // signal. .medium for the primary claim
-            // action (positive), .light for cancel
-            // actions (neutral).
-            UIImpactFeedbackGenerator(style: hapticStyle).impactOccurred()
+            // signal. Routes through FeltHaptics so the
+            // Core Haptics vocabulary (chipStack / tick /
+            // cashConfirm / etc.) is the single source of
+            // truth for the whole app. v0.1: this replaced
+            // raw `UIImpactFeedbackGenerator(style: .medium /
+            // .light).impactOccurred()` calls.
+            FeltHaptics.shared.play(hapticPattern)
             action()
         }) {
             HStack(spacing: 10) {
@@ -1168,13 +1195,18 @@ struct BriefingView: View {
                     // Big "Settle the Table" CTA. Gold
                     // fill, full-width, with the v11
                     // ClaimButtonStyle press-scale. A
-                    // .medium haptic on tap (the
-                    // tactile signal that "this is the
-                    // big action" — the user's design:
-                    // "playful and encouraging
-                    // animations").
+                    // `cashConfirm` haptic on tap — the
+                    // heavy, clean thunk that says
+                    // "value is about to land." The
+                    // pattern signals the gravity of
+                    // ending the night (the user's
+                    // design: "playful and encouraging
+                    // animations"); the magnitude-scaled
+                    // variant isn't used here because
+                    // the user hasn't entered a value
+                    // yet at this point in the flow.
                     Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        FeltHaptics.shared.play(.cashConfirm)
                         showingCashout = true
                     } label: {
                         HStack(spacing: 10) {

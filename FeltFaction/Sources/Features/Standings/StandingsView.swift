@@ -350,6 +350,29 @@ private struct LeaderboardRow: View {
 private struct SessionPnLRow: View {
     let session: SessionWithPnL
 
+    // P1 Beat 5: the settlement reveal.
+    //
+    // The plan: "the P&L number rolls from 0, color
+    // resolves (gold for +, red for −), `cashConfirm` on
+    // a win / `bust` on a loss, with haptic intensity
+    // scaled to magnitude." Each row runs its own
+    // reveal on first appear — the row is the moment a
+    // member sees how the night actually went. We don't
+    // celebrate (no confetti, no fanfare); the House
+    // acknowledges the number, and the number's
+    // magnitude is felt in the hand.
+    //
+    // `displayedPnL` starts at 0 and animates to the
+    // real value via `chipSettle`. The haptic fires
+    // once at the *end* of the reveal (when the
+    // number has settled) — not on every tick — so the
+    // magnitude-scaled beat is the resolution, not the
+    // anticipation.
+    @State private var displayedPnL: Int = 0
+    @State private var hasRevealed = false
+
+    private var isWin: Bool { session.pnl >= 0 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -361,9 +384,22 @@ private struct SessionPnLRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("\(session.pnl >= 0 ? "+" : "")\(session.pnl) CC")
-                    .font(.system(.subheadline, design: .monospaced))
-                    .foregroundStyle(session.pnl >= 0 ? .green : .red)
+                // P1 Beat 5: deadpan-with-weight reveal.
+                // The number rolls from 0 over chipSettle;
+                // the color resolves to gold for + or red
+                // for − (was green/red; the plan calls for
+                // gold to match the House palette). The
+                // monospaced font keeps the digits aligned
+                // during the roll — no width jitter as the
+                // value climbs.
+                Text(displayedPnL >= 0 ? "+\(displayedPnL)" : "\(displayedPnL)")
+                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(isWin ? Color.gold : Color.red)
+                    .contentTransition(.numericText())
+                    .animation(FeltMotion.chipSettle, value: displayedPnL)
+                Text("CC")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 Label("\(session.buyIn)", systemImage: "arrow.up.circle")
@@ -382,6 +418,32 @@ private struct SessionPnLRow: View {
             }
         }
         .padding(.vertical, 2)
+        // Trigger the reveal + magnitude-scaled haptic
+        // once when the row first appears on screen.
+        // `task` (not `onAppear`) so the animation
+        // runs in the view's transaction; the haptic
+        // fires after the roll settles.
+        .task(id: session.id) {
+            guard !hasRevealed else { return }
+            hasRevealed = true
+            withAnimation(FeltMotion.chipSettle) {
+                displayedPnL = session.pnl
+            }
+            // Wait for the spring to settle (response
+            // 0.35 ≈ 350ms) before firing the haptic.
+            // This makes the haptic the *resolution*
+            // beat, not a button-press anticipation.
+            // Use the spring's full duration + a small
+            // tail so the haptic lands after the
+            // overshoot has dampened.
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            let magnitudeScale = FeltHaptics.intensityScale(forMagnitudeCC: session.pnl)
+            if isWin {
+                FeltHaptics.shared.play(.cashConfirm, intensityScale: magnitudeScale)
+            } else {
+                FeltHaptics.shared.play(.bust, intensityScale: magnitudeScale)
+            }
+        }
     }
 }
 

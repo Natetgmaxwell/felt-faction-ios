@@ -114,30 +114,31 @@ struct CashoutView: View {
                                 Text("\(value)")
                                     .font(.system(.title2, design: .rounded).weight(.bold))
                                     .foregroundStyle(.gold)
+                                    // Codified house spring (Layer 0).
+                                    // Was `.spring(response: 0.5,
+                                    // dampingFraction: 0.55)` — that's
+                                    // the *standings* spring, not the
+                                    // "value landed" spring. A vision
+                                    // result reveal is a value-landed
+                                    // beat; chipSettle matches the
+                                    // buy-in counter and settlement
+                                    // reveal (same house language).
                                     .contentTransition(.numericText())
-                                    .animation(.spring(response: 0.5, dampingFraction: 0.55), value: value)
+                                    .animation(FeltMotion.chipSettle, value: value)
                                 Text("CC")
                                     .font(.headline)
                                     .foregroundStyle(.gold.opacity(0.7))
                             }
                             .onAppear {
-                                // 2026-06-18 v13: heavy
-                                // haptic on the vision
-                                // result reveal. The
-                                // tactile signal that
-                                // "the chips are counted
-                                // and the table is
-                                // settled" (per the
-                                // user's design:
-                                // "playful and
-                                // encouraging
-                                // animations"). v0.1
-                                // follow-up could add
-                                // a 5-chip-stacking
-                                // celebration animation
-                                // here too.
+                                // P1: `cashConfirm` on the vision
+                                // result reveal. The heavy, clean
+                                // thunk that says "the chips are
+                                // counted." The same pattern the
+                                // buy-in confirm and the settlement
+                                // reveal use — one vocabulary across
+                                // the whole "value landed" family.
                                 if submission.status == .processed {
-                                    UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                                    FeltHaptics.shared.play(.cashConfirm)
                                 }
                             }
                         }
