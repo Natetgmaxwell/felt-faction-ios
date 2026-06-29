@@ -64,19 +64,60 @@ struct StackSubmissionService {
             .from(bucketName)
             .getPublicURL(path: path)
 
-        // 5. Insert the stack_submissions row (status = 'pending')
-        let payload = StackSubmissionInsert(
-            memberId: memberId.uuidString,
-            eventId: eventId?.uuidString,
-            imageURL: publicURL.absoluteString,
-            status: "pending"
-        )
-        try await client
-            .from("stack_submissions")
-            .insert(payload)
-            .execute()
+        // 5. Call the submit-stack Edge Function (service role, bypasses RLS)
+        // 2026-06-29: pattern from concepts/diag-full-jwt-empty-jwt-context-
+        // confirmed — the iOS SDK's client.from("...").insert(...) silently
+        // fails with RLS rejection because PostgREST doesn't parse the
+        // SDK's Authorization header for client calls. The Edge Function
+        // uses the service role key, which bypasses RLS entirely.
+        //
+        // We pass the user's Supabase access_token (which the iOS SDK
+        // persists to Keychain) — the function decodes the JWT's sub
+        // claim to identify the member (per migration 0009's invariant:
+        // members.id == auth.users.id == sub).
+        let session = try await client.auth.session
+        let requestBody: [String: String] = [
+            "image_url": publicURL.absoluteString,
+            "status": "pending",
+            "access_token": session.accessToken
+        ]
+        if let eventId {
+            requestBody["event_id"] = eventId.uuidString
+        }
 
-        // 6. Fetch the inserted row to return the full StackSubmission
+        // 6. POST to the Edge Function
+        let supabaseURL = client.supabaseURL.absoluteString
+        guard let url = URL(string: "\(supabaseURL)/functions/v1/submit-stack") else {
+            throw StackSubmissionError.edgeFunctionURLInvalid
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(session.accessToken, forHTTPHeaderField: "Authorization")
+        // The apikey header is required for Supabase Edge Functions
+        // (per the Supabase docs — it's the platform-level auth token)
+        request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw StackSubmissionError.edgeFunctionInvalidResponse
+        }
+        if httpResponse.statusCode != 200 {
+            let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
+            throw StackSubmissionError.edgeFunctionHTTPError(
+                statusCode: httpResponse.statusCode,
+                body: bodyText
+            )
+        }
+        // Parse the response — fetch the inserted row by image_url so we
+        // can return the full StackSubmission struct (matches the prior
+        // contract).
+        guard let _ = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw StackSubmissionError.edgeFunctionInvalidResponse
+        }
+
+        // 7. Fetch the inserted row to return the full StackSubmission
         let submissions: [StackSubmission] = try await client
             .from("stack_submissions")
             .select()
@@ -246,6 +287,9 @@ enum StackSubmissionError: Error, LocalizedError {
     case insertSucceededButRowMissing
     case submissionNotFound
     case timeout
+    case edgeFunctionURLInvalid
+    case edgeFunctionInvalidResponse
+    case edgeFunctionHTTPError(statusCode: Int, body: String)
 
     var errorDescription: String? {
         switch self {
@@ -257,6 +301,12 @@ enum StackSubmissionError: Error, LocalizedError {
             return "Submission not found."
         case .timeout:
             return "Vision is taking longer than expected. The House is patient."
+        case .edgeFunctionURLInvalid:
+            return "The Edge Function URL is malformed."
+        case .edgeFunctionInvalidResponse:
+            return "The Edge Function returned an invalid response."
+        case .edgeFunctionHTTPError(let statusCode, let body):
+            return "Edge Function returned HTTP \(statusCode): \(body)"
         }
     }
 }
