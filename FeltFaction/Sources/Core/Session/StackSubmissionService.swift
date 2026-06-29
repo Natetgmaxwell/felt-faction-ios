@@ -76,7 +76,7 @@ struct StackSubmissionService {
         // claim to identify the member (per migration 0009's invariant:
         // members.id == auth.users.id == sub).
         let session = try await client.auth.session
-        let requestBody: [String: String] = [
+        var requestBody: [String: String] = [
             "image_url": publicURL.absoluteString,
             "status": "pending",
             "access_token": session.accessToken
@@ -86,7 +86,7 @@ struct StackSubmissionService {
         }
 
         // 6. POST to the Edge Function
-        let supabaseURL = client.supabaseURL.absoluteString
+        let supabaseURL = Supabase.supabaseURL
         guard let url = URL(string: "\(supabaseURL)/functions/v1/submit-stack") else {
             throw StackSubmissionError.edgeFunctionURLInvalid
         }
