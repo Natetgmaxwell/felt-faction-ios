@@ -86,7 +86,7 @@ struct StackSubmissionService {
         }
 
         // 6. POST to the Edge Function
-        let supabaseURL = Supabase.supabaseURL
+        let supabaseURL = BuildConfig.supabaseURL
         guard let url = URL(string: "\(supabaseURL)/functions/v1/submit-stack") else {
             throw StackSubmissionError.edgeFunctionURLInvalid
         }

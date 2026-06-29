@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 import UIKit
 
 /// The Briefing content view. When a member taps a "The House
