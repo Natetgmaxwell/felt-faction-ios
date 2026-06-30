@@ -73,3 +73,8 @@ FeltFaction.xcodeproj/
 # can't write to the primary. Ignore all of them.
 FeltFaction*.xcodeproj/
 !FeltFaction.xcodeproj/
+.gstack/
+
+# Apple Push Notification auth keys (.p8). The real key is set as
+# a Supabase Edge Function secret (APNS_KEY_P8), never committed.
+*.p8
