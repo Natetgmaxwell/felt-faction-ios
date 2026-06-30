@@ -16,11 +16,27 @@ import SwiftUI
 /// **The save path:**
 /// The form calls `AppState.createEvent(...)` on
 /// submit. The AppState method writes a new row to
-/// the `events` table with `status: "planned"`. The
-/// new event is then visible in the Archive (after
-/// the admin settles it — v0 doesn't auto-show planned
-/// events; the Archive query filters by status IN
-/// ('settled', 'closed')).
+/// the `events` table with `status: "planned"` via
+/// the `create_event` RPC (migration 20260622_0003).
+///
+/// After the RPC succeeds, the form calls
+/// `AppState.loadActiveSession()` to re-fetch the
+/// upcoming events list — `loadActiveSession()` filters
+/// on `status IN ('planned', 'active', 'settling')` AND
+/// `date <= now + 24h`, so the freshly-created event
+/// lands in `appState.activeSession`. SwiftUI's
+/// `@Observable` propagates the change to BriefingView
+/// (which is bound to `appState.activeSession` from
+/// `MainTabView`), and BriefingView's
+/// `.task(id: session?.id) { await load() }` re-fires
+/// the attendance query for the new event's id.
+///
+/// 2026-06-30: prior to this fix, CreateSessionView
+/// dismissed immediately after `createEvent(...)` and
+/// never reloaded `activeSession`. The new event landed
+/// in the DB but BriefingView kept showing the prior
+/// `activeSession` (a stale seat-claim session, often
+/// `nil` if the admin hadn't claimed a seat anywhere).
 ///
 /// **Admin-only access:**
 /// The form is only reachable from the Archive's
@@ -141,6 +157,16 @@ struct CreateSessionView: View {
                 location: location.isEmpty ? nil : location,
                 capacity: capacity
             )
+            // Reload activeSession so BriefingView
+            // (bound to appState.activeSession in
+            // MainTabView) re-fetches with the new
+            // event as its session parameter. Without
+            // this, the new event lands in the DB but
+            // BriefingView keeps showing whatever
+            // activeSession held before (often a stale
+            // seat-claim session, or nil if no seat
+            // had been claimed anywhere).
+            await appState.loadActiveSession()
             dismiss()
         } catch {
             submitError = error.localizedDescription
