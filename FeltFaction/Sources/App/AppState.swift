@@ -2,7 +2,10 @@ import Foundation
 import AuthenticationServices
 import CryptoKit
 import Observation
+import os
 import Supabase
+
+private let appLog = Logger(subsystem: "com.feltfaction.app", category: "app")
 
 /// The global app state. Single source of truth for auth, role,
 /// active season, and active session.
@@ -352,7 +355,7 @@ final class AppState {
             }
             return session.accessToken
         } catch {
-            print("[AppState.fetchAccessToken] failed: \(error.localizedDescription)")
+            appLog.error("fetchAccessToken failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
@@ -370,13 +373,13 @@ final class AppState {
         // the member.
         let accessToken = await fetchAccessToken()
         guard let accessToken = accessToken else {
-            print("[AppState.rsvp] failed: no Supabase access token (user not signed in)")
+            appLog.error("rsvp failed: no Supabase access token (user not signed in)")
             return
         }
 
         let supabaseURL = BuildConfig.supabaseURL
         guard let url = URL(string: "\(supabaseURL)/functions/v1/rsvp-seat") else {
-            print("[AppState.rsvp] failed: invalid Edge Function URL")
+            appLog.error("rsvp failed: invalid Edge Function URL")
             return
         }
         var request = URLRequest(url: url)
@@ -397,30 +400,30 @@ final class AppState {
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         } catch {
-            print("[AppState.rsvp] failed: could not encode request body — \(error)")
+            appLog.error("rsvp failed: could not encode request body — \(error, privacy: .public)")
             return
         }
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let httpResponse = response as? HTTPURLResponse else {
-                print("[AppState.rsvp] failed: invalid HTTP response")
+                appLog.error("rsvp failed: invalid HTTP response")
                 return
             }
             if httpResponse.statusCode != 200 {
                 let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
-                print("[AppState.rsvp] failed: HTTP \(httpResponse.statusCode) — \(bodyText)")
+                appLog.error("rsvp failed: HTTP \(httpResponse.statusCode, privacy: .public) — \(bodyText, privacy: .public)")
                 return
             }
             if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let ok = json["ok"] as? Bool, ok {
-                print("[AppState.rsvp] succeeded via Edge Function")
+                appLog.info("rsvp succeeded via Edge Function")
             } else {
                 let bodyText = String(data: data, encoding: .utf8) ?? "<no body>"
-                print("[AppState.rsvp] failed: Edge Function returned not-ok — \(bodyText)")
+                appLog.error("rsvp failed: Edge Function returned not-ok — \(bodyText, privacy: .public)")
             }
         } catch {
-            print("[AppState.rsvp] failed: URLSession error — \(error)")
+            appLog.error("rsvp failed: URLSession error — \(error, privacy: .public)")
         }
     }
 
@@ -436,7 +439,7 @@ final class AppState {
                 .eq("member_id", value: memberId.uuidString)
                 .execute()
         } catch {
-            print("[AppState.cancelRSVP] failed: \(error.localizedDescription)")
+            appLog.error("cancelRSVP failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -477,7 +480,7 @@ final class AppState {
                 .value
             return !rows.isEmpty
         } catch {
-            print("[AppState.isRSVPd] failed: \(error.localizedDescription)")
+            appLog.error("isRSVPd failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
     }
@@ -505,7 +508,7 @@ final class AppState {
                 .value
             return rows.count
         } catch {
-            print("[AppState.waitlistCount] failed: \(error.localizedDescription)")
+            appLog.error("waitlistCount failed: \(error.localizedDescription, privacy: .public)")
             return 0
         }
     }
@@ -532,7 +535,7 @@ final class AppState {
                 .value
             return rows.first?.status
         } catch {
-            print("[AppState.currentRSVPStatus] failed: \(error.localizedDescription)")
+            appLog.error("currentRSVPStatus failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
@@ -571,7 +574,7 @@ final class AppState {
                 && (invite.expiresAt == nil || invite.expiresAt! > Date())
             }
         } catch {
-            print("[AppState.loadPendingInvites] failed: \(error.localizedDescription)")
+            appLog.error("loadPendingInvites failed: \(error.localizedDescription, privacy: .public)")
             return []
         }
     }
@@ -597,7 +600,7 @@ final class AppState {
                 .eq("id", value: inviteId.uuidString)
                 .execute()
         } catch {
-            print("[AppState.cancelInvite] failed: \(error.localizedDescription)")
+            appLog.error("cancelInvite failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -743,7 +746,7 @@ final class AppState {
         // value is an array. We use
         // "awards-with-runners" instead (count of awards
         // whose runner array is non-empty).
-        print("[diag] loadAwardFrontRunners ENTERED seasonId=\(seasonId.uuidString)")
+        appLog.debug("loadAwardFrontRunners ENTERED seasonId=\(seasonId.uuidString, privacy: .public)")
         var result: [SeasonAward.AwardType: [AwardFrontRunner]] = [:]
 
         // Whale: highest net worth. Find ALL members tied
@@ -763,7 +766,7 @@ final class AppState {
                 )
             }
         } catch {
-            print("[loadAwardFrontRunners] whale: \(error.localizedDescription)")
+            appLog.error("loadAwardFrontRunners whale: \(error.localizedDescription, privacy: .public)")
         }
 
         // Veteran: most sessions attended. Find ALL members
@@ -798,7 +801,7 @@ final class AppState {
                 )
             }
         } catch {
-            print("[loadAwardFrontRunners] veteran: \(error.localizedDescription)")
+            appLog.error("loadAwardFrontRunners veteran: \(error.localizedDescription, privacy: .public)")
         }
 
         // Phoenix: paid off a loan with interest. The
@@ -838,7 +841,7 @@ final class AppState {
                 )
             }
         } catch {
-            print("[loadAwardFrontRunners] phoenix: \(error.localizedDescription)")
+            appLog.error("loadAwardFrontRunners phoenix: \(error.localizedDescription, privacy: .public)")
         }
 
         // Drowning: most outstanding loan balance. Find ALL
@@ -879,7 +882,7 @@ final class AppState {
                 )
             }
         } catch {
-            print("[loadAwardFrontRunners] drowning: \(error.localizedDescription)")
+            appLog.error("loadAwardFrontRunners drowning: \(error.localizedDescription, privacy: .public)")
         }
 
         return result
@@ -953,7 +956,7 @@ final class AppState {
             }
             return totals
         } catch {
-            print("[AppState.loadLoanRepaymentTotals] failed: \(error.localizedDescription)")
+            appLog.error("loadLoanRepaymentTotals failed: \(error.localizedDescription, privacy: .public)")
             return [:]
         }
     }
@@ -1033,7 +1036,7 @@ final class AppState {
                 )
             }
         } catch {
-            print("[AppState.loadMyAttendance] failed: \(error.localizedDescription)")
+            appLog.error("loadMyAttendance failed: \(error.localizedDescription, privacy: .public)")
             return []
         }
     }
@@ -1101,7 +1104,7 @@ final class AppState {
             }
             return counts
         } catch {
-            print("[AppState.loadAttendanceCounts] failed: \(error.localizedDescription)")
+            appLog.error("loadAttendanceCounts failed: \(error.localizedDescription, privacy: .public)")
             return [:]
         }
     }
@@ -1162,7 +1165,7 @@ final class AppState {
             }
             return result
         } catch {
-            print("[loadAwardHistory] failed: \(error.localizedDescription)")
+            appLog.error("loadAwardHistory failed: \(error.localizedDescription, privacy: .public)")
             return []
         }
     }
@@ -1234,7 +1237,7 @@ final class AppState {
                 cashOutTotal: cashOutTotal
             )
         } catch {
-            print("[AppState.loadCurrentHand] failed: \(error.localizedDescription)")
+            appLog.error("loadCurrentHand failed: \(error.localizedDescription, privacy: .public)")
             return CurrentHand(workingHand: 0, withdrawnTotal: 0, cashOutTotal: 0)
         }
     }
@@ -1540,7 +1543,7 @@ final class AppState {
                 .value
             currentMember = refreshed
         } catch {
-            print("[AppState.refreshCurrentMember] failed: \(error.localizedDescription)")
+            appLog.error("refreshCurrentMember failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -1585,7 +1588,7 @@ final class AppState {
                 self.currentMember = member
             }
         } catch {
-            print("[AppState.loadCurrentMember] failed: \(error.localizedDescription)")
+            appLog.error("loadCurrentMember failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -1643,12 +1646,12 @@ final class AppState {
         do {
             let session = try await authService.client.auth.session
             if session.isExpired {
-                print("[AppState] session expired — refreshing")
+                appLog.info("session expired, refreshing")
                 _ = try await authService.client.auth.refreshSession()
-                print("[AppState] session refreshed successfully")
+                appLog.info("session refreshed successfully")
             }
         } catch {
-            print("[AppState] session refresh failed: \(error.localizedDescription)")
+            appLog.error("session refresh failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -1759,7 +1762,7 @@ final class AppState {
             let seasons = try await adminService.listSeasons()
             self.allSeasons = seasons
         } catch {
-            print("[AppState.loadAllSeasons] failed: \(error.localizedDescription)")
+            appLog.error("loadAllSeasons failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -1817,7 +1820,7 @@ final class AppState {
                 )
             }
         } catch {
-            print("[AppState.loadWithdrawalLedger] failed: \(error.localizedDescription)")
+            appLog.error("loadWithdrawalLedger failed: \(error.localizedDescription, privacy: .public)")
             return []
         }
     }
@@ -1992,7 +1995,7 @@ final class AppState {
                 .value
             return events
         } catch {
-            print("[AppState.loadPastSessions] failed: \(error.localizedDescription)")
+            appLog.error("loadPastSessions failed: \(error.localizedDescription, privacy: .public)")
             return []
         }
     }
