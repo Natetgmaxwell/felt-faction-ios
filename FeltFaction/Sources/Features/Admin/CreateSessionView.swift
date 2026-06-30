@@ -166,8 +166,32 @@ struct CreateSessionView: View {
             // activeSession held before (often a stale
             // seat-claim session, or nil if no seat
             // had been claimed anywhere).
+            //
+            // 2026-06-30: the modal-dismissal race fix.
+            // SwiftUI's @Observable mutation propagation
+            // to BriefingView is async (one runloop cycle);
+            // calling dismiss() synchronously immediately
+            // after the reload causes the sheet to tear
+            // down before the @Observable update reaches
+            // MainTabView, so BriefingView's
+            // .task(id: session?.id) never re-fires. Per
+            // references/view-bundled-events-trap.md:
+            // schedule the dismiss on a fresh Task AFTER
+            // the reload returns + a 300ms grace (covers
+            // SwiftUI's view-bundle diff/paint cycle). The
+            // reload result IS captured by the await; the
+            // Task wrapper only defers dismiss().
             await appState.loadActiveSession()
-            dismiss()
+            Task { @MainActor in
+                // 300ms: long enough for SwiftUI's
+                // MainTabView body re-render + BriefingView's
+                // .task(id: session?.id) re-firing + the
+                // attendance query's first network round-trip
+                // to dispatch; short enough that the user
+                // doesn't notice the modal linger.
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                dismiss()
+            }
         } catch {
             submitError = error.localizedDescription
         }
