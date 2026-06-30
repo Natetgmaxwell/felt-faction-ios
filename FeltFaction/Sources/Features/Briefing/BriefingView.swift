@@ -1550,22 +1550,35 @@ struct BriefingView: View {
     // than a dedicated helper for 3 enum cases.
 
     private func load() async {
-        // 2026-06-20: top-of-function diagnostic
-        // print. The xcode console has been silent
-        // for 8+ rounds of "the chair doesn't
-        // persist on reopen." This print tells us
-        // (1) whether the binary has the load path
-        // at all, and (2) whether the load is
-        // actually firing after a force-close +
-        // reopen. If this line appears in the
-        // console → binary is fresh + load is
-        // firing (and is succeeding silently,
-        // meaning the bug is in the load's
-        // query results). If this line does NOT
-        // appear → binary is stale, the build
-        // system is the actual bug, the user
-        // needs to investigate Xcode's
-        // incremental build cache.
+        // 2026-06-30 (DIAG PASS): top-of-function prints.
+        // Captured in the user's xcode console, but only
+        // one [BriefingView] load() ENTERED printed
+        // since session 7278cbe — no subsequent
+        // attendance query: line. Per
+        // references/first-attempt-bug-cascade-pattern.md
+        // (5-commit cascade example), after two fix
+        // attempts without visible UI change, add
+        // diagnostic prints at decision points so the
+        // data tells us which hypothesis is true.
+        //
+        // Three predictions: if the patches shipped AND
+        // the parent propagates activeSession, a second
+        // load() fires with session.id=a8f67b9d-... AND
+        // the attendance query logs. If only the entry
+        // print fires (no attendance line) AND
+        // activeSession's id is the new one, the
+        // post-reload .task fire happened but load() is
+        // silently failing between the print and the
+        // query — that's the network/RLS class. If
+        // activeSession's id is the OLD one AND load()
+        // never fires a second time, the parent's
+        // activeSession never propagated through
+        // @Observable — SwiftUI view-bundle issue.
+        //
+        // Either way: the next console paste is the
+        // ground truth; we get one signal to act on.
+        let diagActiveSessionId = appState.activeSession?.id.uuidString ?? "nil"
+        print("[diag] BriefingView.load() session.id=\(session?.id.uuidString ?? "nil"), appState.activeSession=\(diagActiveSessionId)")
         print("[BriefingView] load() ENTERED at \(Date())")
         isLoading = true
         defer { isLoading = false }
