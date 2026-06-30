@@ -1,5 +1,8 @@
 import Foundation
+import os
 import Supabase
+
+private let authLog = Logger(subsystem: "com.feltfaction.app", category: "auth")
 
 /// The auth service. Handles:
 /// - Invitation code validation (against `felty_invite_codes`)
@@ -193,22 +196,21 @@ struct AuthService {
     /// caller treats it as "no session."
     func currentMember() async throws -> Member? {
         let session: Auth.Session = try await client.auth.session
-        // 2026-06-24: DIAGNOSTIC PRINTS to see session
-        // state on launch.
-        print("[AuthService.currentMember] DIAG: session.isExpired = \(session.isExpired)")
-        print("[AuthService.currentMember] DIAG: session.user.id = \(session.user.id)")
+        // ponytail: session-state diagnostics retained as structured logs
+        authLog.debug("currentMember session.isExpired=\(session.isExpired, privacy: .public)")
+        authLog.debug("currentMember session.user.id=\(session.user.id, privacy: .public)")
         let now = Date().timeIntervalSince1970
-        print("[AuthService.currentMember] DIAG: session.expiresAt - now = \(session.expiresAt - now) seconds")
+        authLog.debug("currentMember expiresAt-now=\(session.expiresAt - now, privacy: .public)s")
         // Refresh the session if it's expired or about to expire
         // (within 60s). The SDK's auto-refresh kicks in for normal
         // API calls but not for this initial lookup after force-close.
         if session.isExpired || isAboutToExpire(session) {
-            print("[AuthService] stored session expired or near-expiry; refreshing...")
+            authLog.info("stored session expired or near-expiry; refreshing")
             do {
                 _ = try await client.auth.refreshSession()
-                print("[AuthService] session refresh succeeded")
+                authLog.info("session refresh succeeded")
             } catch {
-                print("[AuthService] session refresh failed: \(error)")
+                authLog.error("session refresh failed: \(error.localizedDescription, privacy: .public)")
                 return nil
             }
         }
@@ -522,17 +524,14 @@ extension AuthService {
         // returning user.
         let existing = try await fetchMember(id: userId)
 
-        // 2026-06-24: DIAGNOSTIC PRINTS to find why
-        // member name keeps getting written to null.
-        // Will be removed once the actual bug is
-        // confirmed.
-        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.displayName = \(oauthResult.displayName ?? "<nil>")")
-        print("[AuthService.createMemberFromOAuth] DIAG: existing?.name = \(existing?.name ?? "<nil or no row>")")
-        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.provider = \(oauthResult.provider)")
-        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.subject = \(oauthResult.subject)")
-        print("[AuthService.createMemberFromOAuth] DIAG: oauthResult.email = \(oauthResult.email ?? "<nil>")")
+        // ponytail: name-resolution diagnostics retained as structured logs
+        authLog.debug("createMemberFromOAuth displayName=\(oauthResult.displayName ?? "<nil>", privacy: .public)")
+        authLog.debug("createMemberFromOAuth existing.name=\(existing?.name ?? "<nil or no row>", privacy: .public)")
+        authLog.debug("createMemberFromOAuth provider=\(oauthResult.provider.rawValue, privacy: .public)")
+        authLog.debug("createMemberFromOAuth subject=\(oauthResult.subject, privacy: .public)")
+        authLog.debug("createMemberFromOAuth email=\(oauthResult.email ?? "<nil>", privacy: .public)")
         let displayName = oauthResult.displayName ?? existing?.name ?? ""
-        print("[AuthService.createMemberFromOAuth] DIAG: resolved displayName = '\(displayName)' (will be written to members.name)")
+        authLog.debug("createMemberFromOAuth resolved displayName='\(displayName, privacy: .public)'")
         // 2026-06-24: see consumeInvitation() above for
         // why id is nil. PostgREST preserves the
         // existing row's id on conflict resolution;
