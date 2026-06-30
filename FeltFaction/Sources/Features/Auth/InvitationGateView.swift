@@ -42,8 +42,10 @@ struct InvitationGateView: View {
                     .font(.largeTitle.weight(.bold))
                     .foregroundStyle(.white)
                 Text("By invitation only.")
-                    .font(.title3)
+                    .font(.system(.title3, design: .serif).weight(.regular))
+                    .tracking(2)
                     .foregroundStyle(.gold)
+                    .textCase(.uppercase)
 
                 Spacer().frame(height: 24)
 

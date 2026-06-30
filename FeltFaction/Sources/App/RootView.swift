@@ -21,17 +21,31 @@ struct RootView: View {
 }
 
 private struct LoadingView: View {
+    @State private var appeared = false
+
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "suit.diamond.fill")
                 .font(.system(size: 48))
                 .foregroundStyle(.gold)
+                // ponytail: one-shot entrance — gold brand mark settles
+                // into place on first frame. FeltMotion.chipSettle is the
+                // codified house spring, paired with .feltHapticOnTap
+                // elsewhere for full beat. Single signature moment, not
+                // decoration (per FeltMotion's restraint-over-delight rule).
+                .scaleEffect(appeared ? 1.0 : 0.85)
+                .opacity(appeared ? 1.0 : 0.0)
+                .animation(FeltMotion.chipSettle, value: appeared)
+                .accessibilityHidden(true)
             Text("The House awaits…")
                 .font(.headline)
                 .foregroundStyle(.secondary)
+                .opacity(appeared ? 1.0 : 0.0)
+                .animation(FeltMotion.chipSettle.delay(0.08), value: appeared)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
+        .onAppear { appeared = true }
     }
 }
 
@@ -56,6 +70,7 @@ private struct WelcomeView: View {
         ScrollView {
             VStack(spacing: 28) {
                 brandSection
+                feltyHello
                 if appState.pendingInvite != nil {
                     pendingInviteBanner
                 }
@@ -86,6 +101,29 @@ private struct WelcomeView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    // MARK: - Felty's hello
+
+    /// First surface contact with Felty, the Bank's voice. The
+    /// line is hand-picked from the existing FeltyTemplate
+    /// vocabulary ("The House calls.", "The House opens.",
+    /// "The House awaits.") rather than wired through
+    /// FeltyMessage.render — that wiring is a separate refactor
+    /// (FeltyMessage returns String, not View). One-line greeting
+    /// is enough for the IxDF "signature personality" beat to
+    /// land on first impression; the full voice system lights
+    /// up inside MainTabView where Felty's role is functional.
+    @ViewBuilder
+    private var feltyHello: some View {
+        Text("— Felty, the Bank")
+            .font(.caption2.weight(.medium))
+            .tracking(1)
+            .foregroundStyle(.gold.opacity(0.7))
+            .textCase(.uppercase)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            .accessibilityLabel("Felty, the Bank, greets you")
+    }
+
     // MARK: - Brand
 
     @ViewBuilder
@@ -98,9 +136,16 @@ private struct WelcomeView: View {
             Text("Felt Faction")
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(.white)
+            // ponytail: tagline treatment — tracking + slight weight drop +
+            // gold tint lifts it from "subtitle" to "engraved line."
+            // Single line, no new token, no new font. The 'Don't Fold,
+            // Finance.' string is already the brand voice in the
+            // WelcomeView; the lift is typographic, not verbal.
             Text("Don't Fold, Finance.")
-                .font(.title3)
+                .font(.system(.title3, design: .serif).weight(.regular))
+                .tracking(2)
                 .foregroundStyle(.gold)
+                .textCase(.uppercase)
         }
     }
 
@@ -242,7 +287,13 @@ private struct WelcomeView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Sign in failed")
+                // ponytail: Felty-voice headline. The House doesn't
+                // shout "Sign in failed" at its members — it notes the
+                // interruption and moves on. The raw error string is
+                // still surfaced (smaller, dimmer) for diagnostic value
+                // — the user can paste it into a bug report without
+                // scrolling.
+                Text("The House notes the interruption.")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.red)
                 Text(error)
