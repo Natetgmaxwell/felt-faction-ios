@@ -527,7 +527,7 @@ extension AuthService {
         // ponytail: name-resolution diagnostics retained as structured logs
         authLog.debug("createMemberFromOAuth displayName=\(oauthResult.displayName ?? "<nil>", privacy: .public)")
         authLog.debug("createMemberFromOAuth existing.name=\(existing?.name ?? "<nil or no row>", privacy: .public)")
-        authLog.debug("createMemberFromOAuth provider=\(oauthResult.provider.rawValue, privacy: .public)")
+        authLog.debug("createMemberFromOAuth provider=\(oauthResult.provider, privacy: .public)")
         authLog.debug("createMemberFromOAuth subject=\(oauthResult.subject, privacy: .public)")
         authLog.debug("createMemberFromOAuth email=\(oauthResult.email ?? "<nil>", privacy: .public)")
         let displayName = oauthResult.displayName ?? existing?.name ?? ""
