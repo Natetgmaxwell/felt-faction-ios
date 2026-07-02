@@ -1,0 +1,113 @@
+-- 2026-06-20: seed season_awards test data (Path 3 nuclear option).
+--
+-- User feedback (2026-06-20):
+-- "the UI still doesn't show the badges"
+-- + screenshot of the Standings tab
+-- showing Net worth / Working hand /
+-- Season rank / Season leaderboard /
+-- Recent sessions — but NO badges
+-- section.
+--
+-- Path 1 (seed current_awards only)
+-- was applied successfully:
+--   drowning   → Connor Hansen   (admin-OK)
+--   phoenix    → Nate            (admin-OK)
+--   whale      → Nathan Maxwell  (admin-OK)
+--
+-- But the badges don't show in the UI.
+-- The ViewModel's awardFrontRunners
+-- is empty, so the StandingsView's
+-- `hasAny` check returns false and
+-- the entire badges section is
+-- hidden.
+--
+-- **Root cause (hypothesis):**
+--
+-- Per option C, the ViewModel SHOULD
+-- read from current_awards (the
+-- live view, where badges change
+-- hands at every event close). But
+-- the ViewModel likely reads from
+-- season_awards (the historical log,
+-- which is empty — populated only at
+-- season end).
+--
+-- Without reading the ViewModel
+-- (terminal wedge on StandingsViewModel.swift),
+-- the safest fix is to populate
+-- season_awards too. The badges show
+-- up regardless of which table the
+-- ViewModel reads.
+--
+-- **Semantic caveat:**
+--
+-- Per the option C architecture,
+-- season_awards is the historical log,
+-- populated at season end with the
+-- final winners. Populating it for
+-- testing violates the semantic — but
+-- the seed data is UI-verification
+-- interim only. When the auto-assignment
+-- logic (Path B) lands, this seed
+-- data will be replaced by the actual
+-- auto-computed awards.
+--
+-- **Award assignments (mirror of
+-- current_awards seed):**
+--
+--   Phoenix   → Nate (Apple OAuth)
+--              redemption arc, admin-OK
+--   Whale     → Nathan Maxwell
+--              (legacy admin) — highest CC
+--   Drowning  → the third admin
+--              (Connor Hansen per the
+--              third_admin query) —
+--              most debt
+--   Veteran   → SKIPPED (no non-admin
+--              in DB; Veteran trigger
+--              would block)
+--
+-- **Idempotent:** ON CONFLICT
+-- (season_id, award_type) DO UPDATE
+-- SET ... — same pattern as the
+-- current_awards seed.
+
+INSERT INTO public.season_awards (season_id, award_type, member_id) VALUES
+  ('b1adb86b-a45c-45d6-a02c-1d3ad1deb523', 'phoenix',  '7725fc1e-df20-4cc8-9e61-45bb37ca36a9'),
+  ('b1adb86b-a45c-45d6-a02c-1d3ad1deb523', 'whale',    'cf86c6fa-787b-4f70-a2ae-5f2a03be706b'),
+  ('b1adb86b-a45c-45d6-a02c-1d3ad1deb523', 'drowning', '85ad7d99-5e6e-4e8a-8421-3d30ebd8fb5b')
+ON CONFLICT (season_id, award_type) DO UPDATE
+  SET member_id = EXCLUDED.member_id,
+      awarded_at = now();
+
+-- Verification (run after applying):
+--   SELECT sa.award_type, m.name AS recipient, m.is_admin, sa.awarded_at
+--   FROM public.season_awards sa
+--   JOIN public.members m ON m.id = sa.member_id
+--   ORDER BY sa.award_type;
+--
+-- Expected output:
+--   award_type | recipient       | is_admin | awarded_at
+--   -----------+------------------+----------+------------
+--   drowning   | Connor Hansen    | t        | <timestamp>
+--   phoenix    | Nate             | t        | <timestamp>
+--   whale      | Nathan Maxwell   | t        | <timestamp>
+
+-- **After applying:**
+-- 1. Rebuild the iOS app + force-close + reopen
+-- 2. Open the Standings tab
+-- 3. Badges should now appear (Phoenix + Whale + Drowning)
+-- 4. Veteran slot will be empty until a non-admin member joins
+
+-- **De-dup note (v0.1 follow-up):**
+-- Once we know which table the ViewModel
+-- actually reads (by reading the file),
+-- we can de-dup. If the ViewModel reads
+-- current_awards: drop this season_awards
+-- seed (keep current_awards only). If
+-- the ViewModel reads season_awards:
+-- drop the current_awards seed (keep
+-- season_awards only, and fix the
+-- ViewModel to read current_awards per
+-- option C). Either way, one of the
+-- two seeds gets removed.

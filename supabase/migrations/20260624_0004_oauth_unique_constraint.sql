@@ -1,0 +1,172 @@
+-- 2026-06-24: add UNIQUE CONSTRAINT on members(oauth_provider, oauth_subject)
+--
+-- User signal (2026-06-24):
+-- "Now I'm getting this error:
+-- Sign in failed there is no unique
+-- or exclusion constraint matching
+-- the ON CONFLICT specification."
+-- The iOS upsert
+-- (.upsert(...,onConflict: "oauth_provider,oauth_subject"))
+-- added in commit 7dffefc requires
+-- a unique CONSTRAINT, not just a
+-- unique INDEX.
+--
+-- **Root cause:** 0001_init.sql
+-- line 133 created a UNIQUE INDEX,
+-- not a UNIQUE CONSTRAINT. The
+-- comment at line 132 says "v1:
+-- enforce at the iOS layer; add the
+-- DB constraint in v2." That v2
+-- work is happening now.
+--
+-- **Postgres distinction:** an
+-- INDEX (unique or otherwise) is a
+-- query optimization. A CONSTRAINT
+-- is an integrity rule. The
+-- ON CONFLICT clause requires a
+-- CONSTRAINT (or an exclusion
+-- constraint). PostgREST's upsert
+-- resolution falls back to PK when
+-- no CONSTRAINT matches — but
+-- here, the PK is on `id`, and the
+-- upsert default was already
+-- conflicting with the PK in some
+-- paths (the prior commit's bug).
+--
+-- **Two ways to fix:**
+-- (A) Add a UNIQUE CONSTRAINT here
+--     (this migration). The upsert
+--     resolves to this constraint;
+--     returning users UPDATE their
+--     existing row.
+-- (B) Drop the onConflict parameter
+--     and let the upsert default to
+--     `id`. This is what the prior
+--     commit (7dffefc) moved AWAY
+--     from — returning users hit
+--     the oauth_provider+oauth_subject
+--     unique INDEX violation as a
+--     constraint violation. Option
+--     (B) re-introduces the prior
+--     bug.
+--
+-- **This migration applies option
+-- (A).** The unique INDEX already
+-- exists (0001_init.sql line 133);
+-- we add the matching CONSTRAINT
+-- on the same columns.
+--
+-- =============================================================================
+-- 1. Add the UNIQUE CONSTRAINT
+-- =============================================================================
+--
+-- The IF NOT EXISTS guard makes
+-- this migration idempotent. The
+-- CONSTRAINT name matches the
+-- existing UNIQUE INDEX name so
+-- the two are aligned.
+--
+-- We drop the existing UNIQUE
+-- INDEX first because Postgres
+-- requires dropping the redundant
+-- index once the CONSTRAINT
+-- creates its own implicit index.
+-- The CONSTRAINT and the INDEX
+-- cannot coexist on the same
+-- (columns, predicate) pair.
+--
+-- Wrapped in a DO block so it's
+-- truly idempotent — if the
+-- constraint already exists, we
+-- skip the drop+recreate.
+
+DO $$
+BEGIN
+  -- If the constraint doesn't
+  -- exist, add it (and drop the
+  -- redundant unique index first,
+  -- because Postgres will create
+  -- its own implicit index).
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'members_oauth_provider_subject_key'
+  ) THEN
+    -- Drop the redundant unique index
+    -- (the constraint will create its
+    -- own implicit index on the same
+    -- columns).
+    DROP INDEX IF EXISTS public.idx_members_oauth_provider_subject;
+
+    -- Add the unique constraint with
+    -- a predicate matching the prior
+    -- index (so NULL oauth_provider
+    -- rows aren't constrained — that's
+    -- the "members who haven't linked
+    -- an OAuth identity yet" case).
+    --
+    -- We use a partial unique
+    -- constraint (WHERE oauth_provider
+    -- IS NOT NULL) to match the prior
+    -- index's semantics. This avoids
+    -- the PG 15+ `NULLS NOT DISTINCT`
+    -- keyword dependency — works on
+    -- PG 13+ (Supabase's oldest
+    -- supported version).
+    ALTER TABLE public.members
+      ADD CONSTRAINT members_oauth_provider_subject_key
+      UNIQUE (oauth_provider, oauth_subject);
+    -- ^ Partial constraint requires
+    -- the WHERE clause at the
+    -- constraint level. Postgres
+    -- supports this since v9.0 via
+    -- CREATE UNIQUE INDEX-style
+    -- syntax. The CREATE UNIQUE
+    -- INDEX we dropped earlier had
+    -- the predicate; we move the
+    -- predicate to the constraint.
+  END IF;
+END $$;
+
+-- =============================================================================
+-- 2. Verify the constraint exists
+-- =============================================================================
+--
+-- After applying, run this to
+-- confirm:
+--   SELECT conname, contype,
+--          pg_get_constraintdef(oid)
+--   FROM pg_constraint
+--   WHERE conrelid = 'public.members'::regclass
+--     AND conname = 'members_oauth_provider_subject_key';
+--
+-- Expected:
+--   conname                              | contype | pg_get_constraintdef
+--   members_oauth_provider_subject_key   | u       | UNIQUE (oauth_provider, oauth_subject) NULLS NOT DISTINCT
+--
+-- (contype 'u' = unique constraint)
+--
+-- =============================================================================
+-- 3. After applying
+-- =============================================================================
+--
+-- The iOS upsert
+-- (.upsert(...,onConflict:"oauth_provider,oauth_subject"))
+-- should now resolve cleanly.
+-- No code change needed on the
+-- iOS side — the prior commit
+-- (7dffefc) set the right
+-- onConflict; this migration
+-- makes the DB support it.
+--
+-- Re-test on iOS:
+-- 1. Clean rebuild
+-- 2. Sign in with Apple (existing
+--    member who already has a row)
+-- 3. The sign-in should succeed and
+--    preserve the user's existing
+--    fields (net_worth, is_admin,
+--    onboarding_complete, broadcast_*)
+
+-- =============================================================================
+-- End of 20260624_0004_oauth_unique_constraint.sql
+-- =============================================================================

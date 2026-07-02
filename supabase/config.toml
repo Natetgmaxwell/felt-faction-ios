@@ -1,0 +1,12 @@
+# Supabase project config.
+# NOTE: this repo historically deployed edge functions per-function via
+# the CLI without a config.toml. This file exists specifically to pin
+# verify_jwt = false for process-stack-vision: that function is invoked
+# by a DB trigger (pg_net) which authenticates with a shared-secret
+# header (X-Vision-Secret), not a JWT. Without this, a plain
+# `supabase functions deploy process-stack-vision` would re-enable JWT
+# verification and silently break the cashout vision pipeline.
+project_id = "kbcolzryevzmlgtjthqq"
+
+[functions.process-stack-vision]
+verify_jwt = false

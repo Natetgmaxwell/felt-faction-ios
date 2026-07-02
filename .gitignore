@@ -78,3 +78,13 @@ FeltFaction*.xcodeproj/
 # Apple Push Notification auth keys (.p8). The real key is set as
 # a Supabase Edge Function secret (APNS_KEY_P8), never committed.
 *.p8
+
+# In-flight WIP duplicates left over from agent runs ("Foo 2.swift",
+# "Foo 3.swift", …). Same as FeltFaction*.xcodeproj above.
+* 2.swift
+* 3.swift
+* 4.swift
+* 5.swift
+
+# Claude Code local permissions — never share between machines.
+.claude/settings.local.json

@@ -1,0 +1,106 @@
+-- 2026-06-24: add name_placeholder column to felty_invite_codes
+--
+-- User signal (2026-06-24, mid-turn):
+-- "can we get the name of the member
+-- from the sign in with apple. or
+-- put the members name in when we
+-- create their invite."
+--
+-- The user picked Path B (admin
+-- types the member's name when
+-- creating the invite). Currently:
+-- 1. AdminInviteViewModel has a
+--    `memberName` form field
+-- 2. AdminService.generateInvite
+--    accepts namePlaceholder
+-- 3. BUT the parameter is silently
+--    DROPPED — the InviteInsert
+--    payload doesn't include it
+-- 4. The DB column doesn't exist
+--
+-- Apple privacy rule: Sign in with
+-- Apple only provides fullName on
+-- the FIRST sign-in. After that,
+-- displayName is nil. So the
+-- admin's typed name is the
+-- authoritative source for the
+-- member's name.
+--
+-- **This migration adds the
+-- column.** Idempotent via IF NOT
+-- EXISTS on both the ALTER and
+-- the InviteUpdate extension.
+
+-- =============================================================================
+-- 1. Add the column
+-- =============================================================================
+ALTER TABLE public.felty_invite_codes
+  ADD COLUMN IF NOT EXISTS
+    name_placeholder TEXT;
+
+-- =============================================================================
+-- 2. Extend the invite-update payload contract
+-- =============================================================================
+--
+-- Per the iOS InviteUpdate struct
+-- (AuthService.swift line 353):
+--   - used_at: timestamp
+--   - used_by_member_id: uuid
+-- We don't add name_placeholder to
+-- the update payload because the
+-- admin's typed name is set at
+-- invite CREATION, not at
+-- consumption. The name flows
+-- THROUGH the invite (used as the
+-- member's name when the invite
+-- is consumed) but the invite
+-- itself isn't updated to change
+-- the placeholder.
+
+-- =============================================================================
+-- 3. Verify
+-- =============================================================================
+--
+-- After applying:
+--   SELECT column_name, data_type, is_nullable
+--   FROM information_schema.columns
+--   WHERE table_name = 'felty_invite_codes'
+--   ORDER BY ordinal_position;
+--
+-- Expected: name_placeholder column
+-- is present (nullable text).
+--
+-- =============================================================================
+-- 4. Follow-up: data fix for existing
+-- member with name = "Walk-In"
+-- =============================================================================
+--
+-- The user currently displays as
+-- "Walk-In" because their member row
+-- has name = '' (or NULL). After
+-- this migration, the admin can:
+-- 1. Either re-invite with the
+--    correct name in memberName
+--    (the placeholder flows through
+--    to the member row on consume)
+-- 2. Or directly UPDATE the member
+--    row: UPDATE public.members
+--    SET name = 'Nate' WHERE id =
+--    '<the-user-id>';
+--
+-- The iOS code (consumeInvitation
+-- in AuthService.swift) will use
+-- invite.namePlaceholder as the
+-- HIGHEST PRIORITY source for the
+-- member's name when consuming a
+-- new invite. For the user's
+-- CURRENT state (already has a
+-- member row), the admin must
+-- direct-UPDATE the row OR the
+-- user must re-sign-in and update
+-- their name via the Settings
+-- screen (TBD in a v0.1 follow-up).
+
+-- =============================================================================
+-- End of 20260624_0006_invite_name_placeholder.sql
+-- =============================================================================

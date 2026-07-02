@@ -62,6 +62,11 @@ final class FeltHaptics {
     // `play(_:)` calls on `isSupported == false`.
 
     private var engine: CHHapticEngine?
+    // CHHapticEngine has no `isRunning` property, so we track started
+    // state ourselves: set true after a successful `start()`, cleared by
+    // the stopped handler (and on a failed restart). Lets `ensureEngine`
+    // reuse a live engine and rebuild a stalled one.
+    private var isStarted = false
     private let supportsHaptics: Bool
 
     private init() {
@@ -70,7 +75,7 @@ final class FeltHaptics {
 
     private func ensureEngine() -> CHHapticEngine? {
         guard supportsHaptics else { return nil }
-        if let engine, engine.isRunning { return engine }
+        if let engine, isStarted { return engine }
 
         do {
             let engine = try CHHapticEngine()
@@ -81,14 +86,17 @@ final class FeltHaptics {
             }
             engine.stoppedHandler = { [weak self] _ in
                 self?.engine = nil
+                self?.isStarted = false
             }
             try engine.start()
             self.engine = engine
+            self.isStarted = true
             return engine
         } catch {
             // Engine failed to start (busy hardware, audio session
             // conflict). Drop the haptic silently — never block the
             // user-visible action on a tactile flourish.
+            self.isStarted = false
             return nil
         }
     }
@@ -96,8 +104,10 @@ final class FeltHaptics {
     private func restartEngine() {
         do {
             try engine?.start()
+            self.isStarted = true
         } catch {
             self.engine = nil
+            self.isStarted = false
         }
     }
 

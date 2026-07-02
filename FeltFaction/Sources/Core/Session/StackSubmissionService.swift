@@ -3,97 +3,93 @@ import Supabase
 import UIKit
 
 /// Service for the chip-stack submission flow. Members take a
-/// photo of their end-of-night stack; the iOS app uploads it to
-/// Supabase Storage and inserts a `stack_submissions` row. The
-/// server-side vision (already in production per the existing
-/// schema) processes the photo and updates `detected_chips`,
-/// `calculated_value`, `confidence_score`, and `status` to
-/// 'processed'. The iOS app subscribes via Supabase Realtime
-/// (Phase 1.4) for sub-100ms updates on the live board.
+/// photo of their end-of-night stack; the iOS app POSTs the
+/// photo + member identity to the `submit-stack-upload`
+/// Supabase Edge Function. The function uploads the JPEG to
+/// the `cashouts` Storage bucket (via service role, bypassing
+/// Storage RLS) and inserts a `stack_submissions` row (also
+/// via service role, bypassing table RLS). The
+/// `invoke_process_stack_vision` AFTER INSERT trigger
+/// (defined in migration 20260628_0012) then kicks off the
+/// MiniMax vision call, which populates `detected_chips`,
+/// `calculated_value`, `confidence_score`, and updates
+/// `status` to 'processed'. The iOS app subscribes via
+/// Supabase Realtime (Phase 1.4) for sub-100ms updates on
+/// the live board.
 struct StackSubmissionService {
     let client: SupabaseClient
-    let bucketName = "cashouts"
 
     init(client: SupabaseClient = AppSupabase.client) {
         self.client = client
     }
 
-    // MARK: - Upload + insert
+    // MARK: - Upload + insert (single round-trip via Edge Function)
 
-    /// Upload a chip-stack photo and create the submission row.
-    /// Returns the initial submission (status = 'pending'). The
-    /// caller subscribes via Realtime for the vision result.
+    /// Submit a chip-stack photo for vision processing.
+    /// Single round-trip to the `submit-stack-upload` Edge
+    /// Function, which uploads the JPEG to Storage AND
+    /// inserts the `stack_submissions` row via service role.
+    /// Returns the initial submission (status = 'pending').
+    /// The caller subscribes via Realtime (or the polling
+    /// helper below) for the vision result.
+    ///
+    /// **2026-06-30 unified write path.** Previously the
+    /// iOS app did two round-trips: (a)
+    /// `client.storage.from("cashouts").upload(...)` then
+    /// (b) `POST /functions/v1/submit-stack`. The first
+    /// call hit "new row violates row-level security
+    /// policy" inside Storage RLS because
+    /// `auth.uid()` is NULL for iOS-SDK client calls
+    /// (per `concepts/diag-full-jwt-empty-jwt-context-
+    /// confirmed`). The new path: iOS posts the raw
+    /// JPEG bytes to one Edge Function; the function
+    /// uploads + inserts in two DB calls (Storage API
+    /// + from(...).insert()) both with the service
+    /// role key, bypassing both RLS gates.
     func submit(
         image: UIImage,
         memberId: UUID,
         eventId: UUID?
     ) async throws -> StackSubmission {
-        // 1. Compress to JPEG (the vision system can handle JPEG)
+        // 1. Compress to JPEG (the vision system accepts JPEG)
         guard let imageData = image.jpegData(compressionQuality: 0.85) else {
             throw StackSubmissionError.imageEncodingFailed
         }
 
-        // 2. Build a storage path: cashouts/<event-or-solo>/<member>/<timestamp>.jpg
-        let timestamp = Int(Date().timeIntervalSince1970)
-        let path: String
-        if let eventId {
-            path = "cashouts/\(eventId.uuidString)/\(memberId.uuidString)/\(timestamp).jpg"
-        } else {
-            path = "cashouts/solo/\(memberId.uuidString)/\(timestamp).jpg"
-        }
-
-        // 3. Upload to Supabase Storage
-        // 2026-06-18 fix: supabase-swift v2 renamed
-        // `upload(path:file:options:)` to
-        // `upload(_:data:options:)` (the trailing
-        // closure form). The first param is unlabeled
-        // (`_ path`), the second is `data:` (not
-        // `file:`), the third is `options:`. The
-        // call shape: `.upload(path, data: imageData,
-        // options: ...)`. The fix is the `data:` label.
-        try await client.storage
-            .from(bucketName)
-            .upload(
-                path,
-                data: imageData,
-                options: .init(contentType: "image/jpeg")
-            )
-
-        // 4. Get the public URL
-        let publicURL = try client.storage
-            .from(bucketName)
-            .getPublicURL(path: path)
-
-        // 5. Call the submit-stack Edge Function (service role, bypasses RLS)
-        // 2026-06-29: pattern from concepts/diag-full-jwt-empty-jwt-context-
-        // confirmed — the iOS SDK's client.from("...").insert(...) silently
-        // fails with RLS rejection because PostgREST doesn't parse the
-        // SDK's Authorization header for client calls. The Edge Function
-        // uses the service role key, which bypasses RLS entirely.
-        //
-        // We pass the user's Supabase access_token (which the iOS SDK
-        // persists to Keychain) — the function decodes the JWT's sub
-        // claim to identify the member (per migration 0009's invariant:
-        // members.id == auth.users.id == sub).
+        // 2. Get the user's access token (persisted to Keychain
+        //    by the iOS SDK; used by the Edge Function to
+        //    identify the member via the JWT `sub` claim)
         let session = try await client.auth.session
+
+        // 3. Build the POST body: base64-encoded JPEG + member
+        //    identity + optional event. Base64 inflates by
+        //    ~33% but cashout JPEGs at q=0.85 are well under
+        //    the 6MB Edge Function request body limit.
         var requestBody: [String: String] = [
-            "image_url": publicURL.absoluteString,
+            "image_bytes": imageData.base64EncodedString(),
             "status": "pending",
-            "access_token": session.accessToken
+            "access_token": session.accessToken,
         ]
         if let eventId {
             requestBody["event_id"] = eventId.uuidString
         }
 
-        // 6. POST to the Edge Function
+        // 4. POST to the Edge Function
         let supabaseURL = BuildConfig.supabaseURL
-        guard let url = URL(string: "\(supabaseURL)/functions/v1/submit-stack") else {
+        guard let url = URL(string: "\(supabaseURL)/functions/v1/submit-stack-upload") else {
             throw StackSubmissionError.edgeFunctionURLInvalid
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(session.accessToken, forHTTPHeaderField: "Authorization")
+        // The Supabase Edge Function gateway parses the Authorization
+        // header strictly — it must be "Bearer <token>", not bare "<token>".
+        // Without the scheme, the platform returns
+        // `code: UNAUTHORIZED_INVALID_JWT_FORMAT` ("Auth header is not
+        // 'Bearer {token}'") and never invokes the function body.
+        // The same Bearer-prefixed token is sent in the JSON body as
+        // `access_token` for the function's own JWT decode.
+        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
         // The apikey header is required for Supabase Edge Functions
         // (per the Supabase docs — it's the platform-level auth token)
         request.setValue(BuildConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
@@ -110,18 +106,23 @@ struct StackSubmissionService {
                 body: bodyText
             )
         }
-        // Parse the response — fetch the inserted row by image_url so we
-        // can return the full StackSubmission struct (matches the prior
-        // contract).
-        guard let _ = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+
+        // 5. Parse the response and fetch the inserted row. The
+        //    function returns the submission_id and image_url;
+        //    we fetch the full row by image_url so the caller
+        //    gets the full StackSubmission struct (matches the
+        //    prior contract).
+        guard let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let submissionIdString = parsed["submission_id"] as? String,
+              let submissionId = UUID(uuidString: submissionIdString)
+        else {
             throw StackSubmissionError.edgeFunctionInvalidResponse
         }
 
-        // 7. Fetch the inserted row to return the full StackSubmission
         let submissions: [StackSubmission] = try await client
             .from("stack_submissions")
             .select()
-            .eq("image_url", value: publicURL.absoluteString)
+            .eq("id", value: submissionId.uuidString)
             .limit(1)
             .execute()
             .value
@@ -259,23 +260,6 @@ struct StackSubmissionService {
                 task.cancel()
             }
         }
-    }
-}
-
-// MARK: - Supabase payload structs
-
-/// Payload for inserting a new `stack_submissions` row.
-struct StackSubmissionInsert: Encodable {
-    let memberId: String
-    let eventId: String?
-    let imageURL: String
-    let status: String
-
-    enum CodingKeys: String, CodingKey {
-        case memberId = "member_id"
-        case eventId = "event_id"
-        case imageURL = "image_url"
-        case status
     }
 }
 
